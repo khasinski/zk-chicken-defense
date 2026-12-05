@@ -1,51 +1,51 @@
 # Zero-K Chicken Defense
 
-Mod (mutator) do [Zero-K](https://zero-k.info) zmieniający tryb kurczaków pod grę defensywną w co-opie:
+A mutator for [Zero-K](https://zero-k.info) that reworks the chicken mode for defensive co-op play:
 
-- nory tylko w wybranej strefie (boks startowy 2, druga strona mapy albo jak w oryginale), bez kary za siedzenie w bazie;
-- rzadsze, ale większe fale, podgląd składu następnej fali, co 5. fala elitarna;
-- opcjonalne skalowanie fal od wartości Waszej armii (`chicken_armyscale`), z doborem kontr;
-- pięć typów królowej (Classic, Brood Mother, Twin Queens, Burrowing Queen, Siege Queen) z szałem przy 66% i 33% życia i życiem dopasowanym do armii.
+- burrows spawn only in a chosen zone (start box 2, the far side of the map, or anywhere as in the original), with no penalty for turtling;
+- waves come less often but are bigger, the next wave's composition is previewed, and every 5th wave is elite;
+- optional wave scaling with the value of your army (`chicken_armyscale`), with chickens picked to counter what you build;
+- five queen types (Classic, Brood Mother, Twin Queens, Burrowing Queen, Siege Queen) that enrage at 66% and 33% health and get health scaled to your army.
 
-Wymaga gry `Zero-K v1.14.10.3` i silnika `2026.07.04`. Pełny opis opcji jest w `ModOptions.lua` (sekcja „Chicken Defense additions”).
+Requires the game `Zero-K v1.14.10.3` and engine `2026.07.04`. All options are described in `ModOptions.lua` (section "Chicken Defense additions").
 
-## Struktura
+## Layout
 
 ```
-zk-chicken-defense.sdd/        mod w postaci katalogu (silnik czyta go bezpośrednio)
-  modinfo.lua                  nazwa i wersja; zależność od Zero-K v1.14.10.3
-  ModOptions.lua               opcje bitwy (kopia z Zero-K + nasze opcje chicken_*)
-  LuaAI.lua                    lista botów Chicken
-  LuaRules/Configs/spawn_defs.lua      ustawienia fal, królowych, skalowania
-  LuaRules/Gadgets/unit_spawner.lua    logika kurczaków (synced!)
+zk-chicken-defense.sdd/        the mod as a directory (the engine reads it directly)
+  modinfo.lua                  name and version; depends on Zero-K v1.14.10.3
+  ModOptions.lua               battle options (copy of Zero-K's + our chicken_* options)
+  LuaAI.lua                    list of Chicken bots
+  LuaRules/Configs/spawn_defs.lua      wave, queen and scaling settings
+  LuaRules/Gadgets/unit_spawner.lua    chicken logic (synced!)
   LuaRules/Gadgets/game_sudden_death.lua
-  LuaUI/Widgets/gui_chili_chicken.lua          panel kurczaków
-  LuaUI/Widgets/gui_chicken_wave_preview.lua   strefa nor, znacznik królowej, napisy ELITE
-build.sh                       pakuje mod do dist/zk-chicken-defense-<wersja>.sdz
-sdp_extract.py                 wyciąga pliki z paczki rapid Zero-K (do porównań z oryginałem)
+  LuaUI/Widgets/gui_chili_chicken.lua          chicken panel
+  LuaUI/Widgets/gui_chicken_wave_preview.lua   burrow zone, queen marker, ELITE labels
+build.sh                       packs the mod into dist/zk-chicken-defense-<version>.sdz
+sdp_extract.py                 extracts files from a Zero-K rapid package (to compare with the originals)
 ```
 
-Pliki w `zk-chicken-defense.sdd` nadpisują pliki Zero-K o tej samej ścieżce. Oryginały są w
-[ZeroK-RTS/Zero-K](https://github.com/ZeroK-RTS/Zero-K) (wersja v1.14.10.3), więc przy zmianach warto porównać z nimi.
+Files in `zk-chicken-defense.sdd` override the Zero-K files with the same path. The originals are in
+[ZeroK-RTS/Zero-K](https://github.com/ZeroK-RTS/Zero-K) (version v1.14.10.3); compare against them when making changes.
 
-## Jak testować zmiany
+## Testing changes
 
-1. Sklonuj repo i podlinkuj (albo skopiuj) katalog `zk-chicken-defense.sdd` do folderu `games` w katalogu danych Zero-K.
-   Nazwa katalogu musi kończyć się na `.sdd`. Usuń wtedy z `games` plik `.sdz` z tą samą wersją, żeby silnik nie widział dwóch kopii.
-2. Uruchom grę z botem Chicken przez Skirmish w lobby (gra „Zero-K Chicken Defense”). Bot **Chicken: Custom** pozwala ustawić
-   np. `queentime` i `graceperiod`, żeby szybko dojść do królowej.
-3. Błędy Lua lądują w `infolog.txt` w katalogu danych.
+1. Clone the repo and symlink (or copy) `zk-chicken-defense.sdd` into the `games` folder of your Zero-K data directory.
+   The directory name must end in `.sdd`. Remove any `.sdz` of the same version from `games` so the engine does not see two copies.
+2. Start a Skirmish from the lobby with a Chicken bot (game "Zero-K Chicken Defense"). The **Chicken: Custom** bot lets you set
+   e.g. `queentime` and `graceperiod` to reach the queen quickly.
+3. Lua errors go to `infolog.txt` in the data directory.
 
-Kod w `LuaRules/Gadgets` po części `if (gadgetHandler:IsSyncedCode())` musi być deterministyczny: ten sam wynik u wszystkich graczy.
-Nie używaj tam czasu systemowego, danych z UI ani niczego, co zależy od konkretnego gracza (`math.random` w synced jest bezpieczne:
-silnik podmienia go na wspólny generator). Inaczej gra wieloosobowa się rozjedzie (desync).
+Code in the `if (gadgetHandler:IsSyncedCode())` part of `LuaRules/Gadgets` must be deterministic: same result for every player.
+Do not use system time, UI data, or anything that depends on the local player there (`math.random` is safe in synced code:
+the engine replaces it with a shared generator). Otherwise multiplayer games will desync.
 
-## Wydanie nowej wersji
+## Releasing a new version
 
-1. Podbij `version` w `zk-chicken-defense.sdd/modinfo.lua` (wszyscy gracze muszą mieć dokładnie ten sam plik, więc każda zmiana = nowa wersja).
-2. `./build.sh`, plik trafia do `dist/`.
-3. Wydanie na GitHubie z plikiem `.sdz`; na serwer wgrywa go właściciel serwera.
+1. Bump `version` in `zk-chicken-defense.sdd/modinfo.lua` (every player needs exactly the same file, so every change is a new version).
+2. Run `./build.sh`; the file goes to `dist/`.
+3. Create a GitHub release with the `.sdz`; the server owner deploys it to the server.
 
-## Licencja
+## License
 
-GNU GPL v2 lub nowsza (jak Zero-K, z którego pochodzi większość kodu); patrz `LICENSE`.
+GNU GPL v2 or later (like Zero-K, which most of the code comes from); see `LICENSE`.
