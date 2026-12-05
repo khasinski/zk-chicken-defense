@@ -1,0 +1,4 @@
+# local only: build output and upstream Zero-K originals used for diffing
+dist/
+base/
+.DS_Store
