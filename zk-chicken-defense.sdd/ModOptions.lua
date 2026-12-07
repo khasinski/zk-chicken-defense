@@ -1055,7 +1055,7 @@ local options = {
     items   = {
       { key = 'far',      name = "Far side",  desc = 'Burrows only appear in one zone on the side of the map furthest from all player start positions. Chickens attack from one direction.' },
       { key = 'box',      name = "Start box 2", desc = 'Burrows only appear inside start box 2 (the chicken team): the box drawn in the lobby, else the map\'s own box 2, else Far side.' },
-      { key = 'hive',     name = "Hive (grows)", desc = 'The first burrow appears on the side of the map furthest from all players; every next one appears 400-900 elmos from an existing burrow, so the hive grows towards you like creep. No start box needed.' },
+      { key = 'hive',     name = "Hive (grows)", desc = 'The first burrow appears on the side of the map furthest from all players; every next one appears 400-900 elmos from an existing burrow, so the hive grows towards you like creep, but never closer than 1200 elmos to your units. No start box needed.' },
       { key = 'anywhere', name = "Anywhere (vanilla)", desc = 'Original Zero-K behaviour: burrows appear anywhere 700-3500 elmos from player units.' },
     },
   },
@@ -1073,7 +1073,7 @@ local options = {
   {
     key    = 'chicken_burrowmetal',
     name   = 'Burrows on Metal',
-    desc   = 'Burrows only appear on free metal spots (in the burrow zone; Hive: within reach of the hive). Kill them to claim the metal. There are fewer burrows, so each has 3x health and spawns 2x chickens.',
+    desc   = 'Burrows only appear on free metal spots (in the burrow zone; Hive: within reach of the hive). Kill them to claim the metal. Burrows appear half as often, so each has 3x health and spawns 2x chickens.',
     type   = 'bool',
     section= 'chicken',
     def    = false,
@@ -1085,6 +1085,17 @@ local options = {
     type   = 'bool',
     section= 'chicken',
     def    = false,
+  },
+  {
+    key    = 'chicken_burrowrate',
+    name   = 'Burrow Spawn Interval Multiplier',
+    desc   = 'New burrows (or burrow builders) appear this many times less often. 1 = vanilla, 2 = half as often. Burrows on Metal is already 2x slower on top of this.',
+    type   = 'number',
+    section= 'chicken',
+    def    = 1,
+    min    = 0.5,
+    max    = 5,
+    step   = 0.25,
   },
   {
     key    = 'chicken_maxburrows',

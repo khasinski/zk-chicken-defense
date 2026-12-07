@@ -435,11 +435,16 @@ hiveSeedRadius = 600		-- the first burrow appears this close to the far point
 hiveMinDist = 400			-- a new burrow appears this far from an existing one ...
 hiveMaxDist = 900			-- ... and no further
 hiveMetalReach = 1400		-- with burrows on metal: how far from the hive a metal spot may be
+hiveMinPlayerDist = 1200	-- the hive does not grow closer than this to any player unit (vanilla: 700)
+
+-- Burrow spawn interval multiplier (> 1: burrows appear less often)
+burrowRateMult = tonumber(modoptions.chicken_burrowrate) or 1
 
 -- Burrows only on free metal spots; fewer burrows, so each is stronger
 burrowMetal = Spring.Utilities.tobool(modoptions.chicken_burrowmetal)
 metalBurrowHealthMult = 3
 metalBurrowWaveMult = 2		-- chickens per burrow and wave
+metalBurrowSpawnMult = 2	-- burrows appear this many times less often, so there are about half as many
 
 -- Burrow builders: after the first burrow, new burrows are only made by a
 -- builder chicken that walks out of a burrow and morphs into a new one

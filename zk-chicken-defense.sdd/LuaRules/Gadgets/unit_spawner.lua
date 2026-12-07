@@ -977,7 +977,9 @@ local function IsGoodBurrowSpot(x, y, z, testDefID)
 	if lava and y <= 0 then
 		return false
 	end
-	local proximity = spGetUnitsInCylinder(x, z, minBaseDistance)
+	-- the hive keeps more room around the players than vanilla placement
+	local r = (zone and zone.mode == "hive") and hiveMinPlayerDist or minBaseDistance
+	local proximity = spGetUnitsInCylinder(x, z, r)
 	for j = 1, #proximity do
 		if spGetUnitTeam(proximity[j]) ~= chickenTeamID then
 			return false
@@ -2109,7 +2111,7 @@ function gadget:GameFrame(n)
 		end
 
 		local timeSinceLastSpawn = t - data.timeOfLastSpawn
-		local burrowSpawnTime = burrowSpawnRate*0.25*(burrowCount+1)
+		local burrowSpawnTime = burrowSpawnRate*0.25*(burrowCount+1)*burrowRateMult*(burrowMetal and metalBurrowSpawnMult or 1)
 		local builderCount = burrowBuilders and BuilderCount() or 0
 		
 		if (burrowSpawnTime < timeSinceLastSpawn and burrowCount + builderCount < maxBurrows) then
