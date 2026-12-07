@@ -278,10 +278,24 @@ end
 -- done every second
 local function UpdateAnger()
 	local curTime = Spring.GetGameSeconds()
-	local angerPercent = (curTime / gameInfo.queenTime) * 100
-	local angerString = "Hive Anger : ".. GetColor( math.min(angerPercent, 100) )..math.floor(angerPercent).."% \008"
-	if (angerPercent < 100) and (not endlessMode) then angerString = angerString .. "("..FormatTime(gameInfo.queenTime - curTime) .. " left)" end
 	local queenType = Spring.GetGameRulesParam("chicken_queen_type")
+	local trigger = Spring.GetGameRulesParam("chicken_queen_trigger")
+	local minTime = Spring.GetGameRulesParam("chicken_queen_mintime") or 0
+	local planned = type(queenType) == "string" and queenType ~= ""
+	local angerString
+	if trigger == "hive" and not planned and not endlessMode then
+		angerString = "Queen : destroy the hive"
+		if curTime < minTime then
+			angerString = angerString .. " (from " .. FormatTime(minTime) .. ")"
+		end
+	else
+		local angerPercent = (curTime / gameInfo.queenTime) * 100
+		angerString = "Hive Anger : ".. GetColor( math.min(angerPercent, 100) )..math.floor(angerPercent).."% \008"
+		if (angerPercent < 100) and (not endlessMode) then angerString = angerString .. "("..FormatTime(gameInfo.queenTime - curTime) .. " left)" end
+		if trigger == "either" and not planned and not endlessMode then
+			angerString = angerString .. " or destroy the hive" .. ((curTime < minTime) and (" (from " .. FormatTime(minTime) .. ")") or "")
+		end
+	end
 	if type(queenType) == "string" and queenType ~= "" then
 		angerString = angerString .. " " .. red .. queenType .. "\008"
 	end
@@ -298,7 +312,9 @@ local function UpdateRules()
 	-- write info
 	local chickenCount, chickenKills = GetCount("Count"), GetCount("Kills")
 	label_chickens:SetCaption("Chickens alive/killed : \255\0\255\0"..chickenCount.."\008/\255\255\0\0"..chickenKills)
-	label_burrows:SetCaption("Burrows alive/killed : \255\0\255\0"..gameInfo[roostName .. "Count"].."\008/\255\255\0\0"..gameInfo[roostName .. "Kills"])
+	local builders = Spring.GetGameRulesParam("chicken_builders") or 0
+	label_burrows:SetCaption("Burrows alive/killed : \255\0\255\0"..gameInfo[roostName .. "Count"].."\008/\255\255\0\0"..gameInfo[roostName .. "Kills"]
+		.. ((builders > 0) and ("\008 (+" .. builders .. " builder" .. (builders > 1 and "s" or "") .. ")") or ""))
 --[[?	if (gameInfo["humanAggro"] >=4) then
 		label_aggro:SetCaption("Player aggression rating: \255\0\255\0"..("%.3f"):format(gameInfo["humanAggro"]))
 	elseif (gameInfo["humanAggro"] < 4) and (gameInfo["humanAggro"] >= 2) then
@@ -426,7 +442,10 @@ function ChickenEvent(chickenEventArgs)
 	elseif (chickenEventArgs.type == "queenWarn") then
 		waveMessage    = {}
 		waveMessage[1] = (chickenEventArgs[1] or "The queen") .. " is coming!"
-		waveMessage[2] = "60 seconds"
+		if chickenEventArgs[2] then
+			waveMessage[2] = "(" .. chickenEventArgs[2] .. ")"
+		end
+		waveMessage[#waveMessage + 1] = (chickenEventArgs[3] or 60) .. " seconds"
 		waveTime = Spring.GetTimer()
 	elseif (chickenEventArgs.type == "queenEnrage") then
 		waveMessage    = {}

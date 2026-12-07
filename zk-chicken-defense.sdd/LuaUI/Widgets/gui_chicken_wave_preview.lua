@@ -60,10 +60,10 @@ function widget:GameFrame(n)
 		return
 	end
 	local mode = spGetGameRulesParam("chicken_zone_mode")
-	if mode == "far" or mode == "rect" then
+	if mode == "far" or mode == "rect" or mode == "hive" then
 		local x, z = spGetGameRulesParam("chicken_zone_x"), spGetGameRulesParam("chicken_zone_z")
 		if x and z then
-			Spring.MarkerAddPoint(x, Spring.GetGroundHeight(x, z), z, "Chicken burrow zone", true)
+			Spring.MarkerAddPoint(x, Spring.GetGroundHeight(x, z), z, mode == "hive" and "Chicken nest" or "Chicken burrow zone", true)
 			zoneMarked = true
 		end
 	elseif mode == "box" then
@@ -96,7 +96,7 @@ function widget:DrawScreen()
 end
 
 --------------------------------------------------------------------------------
--- Elite label above elite chickens
+-- ELITE label above elite chickens, BUILDER above burrow builders
 
 local spGetVisibleUnits     = Spring.GetVisibleUnits
 local spGetUnitRulesParam   = Spring.GetUnitRulesParam
@@ -105,6 +105,7 @@ local spGetUnitDefID        = Spring.GetUnitDefID
 
 local eliteFont = gl.LoadFont("FreeSansBold.otf", 40, 8, 6)
 local visibleElites = {}
+local visibleLabels = {}
 local eliteCheckFrame = -1
 local unitHeight = {}
 
@@ -116,10 +117,16 @@ local function UpdateVisibleElites()
 		if spGetUnitRulesParam(unitID, "chicken_elite") == 1 then
 			n = n + 1
 			visibleElites[n] = unitID
+			visibleLabels[n] = "ELITE"
+		elseif spGetUnitRulesParam(unitID, "chicken_builder") == 1 then
+			n = n + 1
+			visibleElites[n] = unitID
+			visibleLabels[n] = "BUILDER"
 		end
 	end
 	for i = n + 1, #visibleElites do
 		visibleElites[i] = nil
+		visibleLabels[i] = nil
 	end
 end
 
@@ -135,7 +142,6 @@ function widget:DrawWorld()
 	-- no font:Begin()/End() batching here: a batch is drawn with the matrix
 	-- active at End(), which would put every label in the same place
 	gl.DepthTest(false)
-	eliteFont:SetTextColor(1, 0.2, 0.15, 1)
 	for i = 1, #visibleElites do
 		local unitID = visibleElites[i]
 		local x, y, z = spGetUnitPosition(unitID)
@@ -149,7 +155,12 @@ function widget:DrawWorld()
 			gl.PushMatrix()
 			gl.Translate(x, y + (h or 44), z)
 			gl.Billboard()
-			eliteFont:Print("ELITE", 0, 0, 14, "cn")
+			if visibleLabels[i] == "BUILDER" then
+				eliteFont:SetTextColor(1, 0.85, 0.2, 1)
+			else
+				eliteFont:SetTextColor(1, 0.2, 0.15, 1)
+			end
+			eliteFont:Print(visibleLabels[i] or "ELITE", 0, 0, 14, "cn")
 			gl.PopMatrix()
 		end
 	end
