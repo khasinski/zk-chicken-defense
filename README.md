@@ -5,7 +5,8 @@ A mutator for [Zero-K](https://zero-k.info) that reworks the chicken mode for de
 - burrows spawn only in a chosen zone (start box 2, the far side of the map, or anywhere as in the original), with no penalty for turtling;
 - waves come less often but are bigger, the next wave's composition is previewed, and every 5th wave is elite;
 - optional wave scaling with the value of your army (`chicken_armyscale`), with chickens picked to counter what you build;
-- five queen types (Classic, Brood Mother, Twin Queens, Burrowing Queen, Siege Queen) that enrage at 66% and 33% health and get health scaled to your army.
+- six queen types (Classic, Brood Mother, Twin Queens, Burrowing Queen, Siege Queen, Sky Queen) that enrage at 66% and 33% health and get health scaled to your army; random, fixed, or adaptive (picked against the weak spot of your army);
+- optional growing hive (burrows spread from one nest towards you), burrows only on free metal spots, builder chickens that carry the hive forward, and a queen that comes when you destroy the hive instead of on a timer.
 
 Requires the game `Zero-K v1.14.10.3` and engine `2026.07.04`. All options are described in `ModOptions.lua` (section "Chicken Defense additions").
 

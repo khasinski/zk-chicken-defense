@@ -120,6 +120,7 @@ local data = {
 	armyAir = 0,
 	armyAA = 0,
 	armyGround = 0,
+	armyAntiAir = 0,	-- anti-air only units and turrets, static or not
 	lastWaveTotal = 0,
 
 	-- Chicken Defense: queen variants
@@ -129,6 +130,11 @@ local data = {
 	queenPhase = 0,
 	broodFrame = 0,
 	siegeBurrowFrame = 0,
+
+	-- Chicken Defense: hive, builders, queen trigger
+	builders = {},		-- builder unitID -> {x, y, z, deadline}
+	burrowsEver = false,	-- a burrow has existed (the hive trigger needs a hive first)
+	hiveFallen = false,	-- the hive is destroyed and the queen is coming
 }
 
 _G.data = data
@@ -312,7 +318,7 @@ for i = 1, #UnitDefs do
 end
 
 local function UpdateArmyValue()
-	local total, static, air, aa, ground = 0, 0, 0, 0, 0
+	local total, static, air, aa, ground, antiAir = 0, 0, 0, 0, 0, 0
 	for teamID in pairs(humanTeams) do
 		local units = spGetTeamUnits(teamID)
 		for i = 1, #units do
@@ -322,6 +328,9 @@ local function UpdateArmyValue()
 				local _, _, _, _, build = Spring.GetUnitHealth(unitID)
 				if build and build >= 1 then
 					total = total + d.value
+					if d.aaOnly then
+						antiAir = antiAir + d.value
+					end
 					if d.static then
 						static = static + d.value
 					elseif d.air then
@@ -343,6 +352,7 @@ local function UpdateArmyValue()
 		data.armyAir = data.armyAir + (air/total - data.armyAir)*k
 		data.armyAA = data.armyAA + (aa/total - data.armyAA)*k
 		data.armyGround = data.armyGround + (ground/total - data.armyGround)*k
+		data.armyAntiAir = data.armyAntiAir + (antiAir/total - data.armyAntiAir)*k
 	end
 	Spring.SetGameRulesParam("chicken_army_value", math.floor(data.armyValue))
 	if armyScale > 0 then
@@ -896,6 +906,14 @@ local function GetZone()
 	if burrowZone == "box" then
 		zone = GetLobbyStartRect()
 	end
+	if burrowZone == "hive" then
+		local far = ComputeFarZone()
+		if far then
+			zone = {mode = "hive", x = far.x, z = far.z, r = hiveSeedRadius}
+		else
+			return nil -- no start positions yet: try again later
+		end
+	end
 	if (not zone) and burrowZone == "box" and chickenTeamID and GG.CheckStartbox then
 		local boxID = Spring.GetTeamRulesParam(chickenTeamID, "start_box_id")
 		if boxID then
@@ -911,7 +929,7 @@ local function GetZone()
 			Spring.SetGameRulesParam("chicken_zone_x", (zone.x1 + zone.x2)/2)
 			Spring.SetGameRulesParam("chicken_zone_z", (zone.z1 + zone.z2)/2)
 			echo(("Chicken Defense: burrows in the lobby start box %d,%d - %d,%d"):format(zone.x1, zone.z1, zone.x2, zone.z2))
-		elseif zone.mode == "far" then
+		elseif zone.mode == "far" or zone.mode == "hive" then
 			Spring.SetGameRulesParam("chicken_zone_x", zone.x)
 			Spring.SetGameRulesParam("chicken_zone_z", zone.z)
 			Spring.SetGameRulesParam("chicken_zone_r", zone.r)
@@ -926,7 +944,7 @@ local function GetZone()
 end
 
 local function RandomPointInZone(z)
-	if z.mode == "far" then
+	if z.mode == "far" or z.mode == "hive" then
 		local x = random(math.max(spawnSquare, math.floor(z.x - z.r)), math.min(Game.mapSizeX - spawnSquare, math.ceil(z.x + z.r)))
 		local zz = random(math.max(spawnSquare, math.floor(z.z - z.r)), math.min(Game.mapSizeZ - spawnSquare, math.ceil(z.z + z.r)))
 		local dx, dz = x - z.x, zz - z.z
@@ -951,8 +969,9 @@ local function RandomPointInZone(z)
 	return x, zz
 end
 
-local function IsGoodBurrowSpot(x, y, z)
-	if Spring.TestBuildOrder(testBuilding, x, y, z, 1) ~= 2 then
+-- testDefID: metal spots only accept extractors, so they are tested with one
+local function IsGoodBurrowSpot(x, y, z, testDefID)
+	if Spring.TestBuildOrder(testDefID or testBuilding, x, y, z, 1) ~= 2 then
 		return false
 	end
 	if lava and y <= 0 then
@@ -1005,7 +1024,7 @@ local zoneFallbackWarned = false
 -- placement). Covers zones in water/cliffs and players blocking the zone.
 local function FindBurrowSpotNearZone(z)
 	local x, y, zz = FindZoneBurrowSpot(z)
-	if (not x) and z.mode == "far" then
+	if (not x) and (z.mode == "far" or z.mode == "hive") then
 		x, y, zz = FindZoneBurrowSpot({mode = "far", x = z.x, z = z.z, r = z.r*1.5})
 	end
 	if x then
@@ -1038,71 +1057,319 @@ local function FindBurrowSpotNearZone(z)
 	return x, y, zz -- nil if the whole map is blocked: vanilla placement
 end
 
+-- vanilla placement: 700-3500 elmos from player units
+local function FindVanillaBurrowSpot()
+	local x, y, z
+	local tries = 0
+	repeat
+		x = random(spawnSquare, Game.mapSizeX - spawnSquare)
+		z = random(spawnSquare, Game.mapSizeZ - spawnSquare)
+		y = Spring.GetGroundHeight(x, z)
+		tries = tries + 1
+		local blocking = Spring.TestBuildOrder(testBuilding, x, y, z, 1)
+		if (blocking == 2) then
+			if (lava and Spring.GetGroundHeight(x,z) <= 0) then
+				blocking = 1
+			end
+			
+			local proximity = spGetUnitsInCylinder(x, z, minBaseDistance)
+			local vicinity = spGetUnitsInCylinder(x, z, maxBaseDistance)
+			local humanUnitsInVicinity = false
+			local humanUnitsInProximity = false
+			for j=1, #vicinity, 1 do
+				if (spGetUnitTeam(vicinity[j]) ~= chickenTeamID) then
+					humanUnitsInVicinity = true
+					break
+				end
+			end
+		
+			for j=1, #proximity, 1 do
+				if (spGetUnitTeam(proximity[j]) ~= chickenTeamID) then
+					humanUnitsInProximity = true
+					break
+				end
+			end
+		
+			if (humanUnitsInProximity or not humanUnitsInVicinity) then
+				blocking = 1
+			end
+		end
+	until (blocking == 2 or tries > maxTriesSmall)
+	return x, y, z
+end
+
+local function BurrowPositions()
+	local list = {}
+	for burrowID in pairs(data.burrows) do
+		local x, _, z = spGetUnitPosition(burrowID)
+		if x then
+			list[#list + 1] = {x, z, burrowID}
+		end
+	end
+	return list
+end
+
+local function MinDistSq(x, z, list)
+	local best = math.huge
+	for i = 1, #list do
+		local dx, dz = list[i][1] - x, list[i][2] - z
+		local d = dx*dx + dz*dz
+		if d < best then
+			best = d
+		end
+	end
+	return best
+end
+
+-- Hive: a new burrow 400-900 elmos from an existing one (fromID if given),
+-- out of a few good spots the one furthest from the other burrows
+local HIVE_CANDIDATES = 6
+local function FindHiveSpot(fromID)
+	local burrows = BurrowPositions()
+	if not burrows[1] then
+		return nil
+	end
+	local sources = {}
+	local fx, fz
+	if fromID then
+		local x, _, z = spGetUnitPosition(fromID)
+		fx, fz = x, z
+	end
+	if fx then
+		sources[1] = {fx, fz}
+	end
+	for i = 1, 4 do
+		sources[#sources + 1] = burrows[random(#burrows)]
+	end
+	for s = 1, #sources do
+		local sx, sz = sources[s][1], sources[s][2]
+		local bestX, bestY, bestZ, bestScore
+		local found = 0
+		for tries = 1, 40 do
+			local angle = random()*2*math.pi
+			local dist = random(hiveMinDist, hiveMaxDist)
+			local x = math.floor(math.max(spawnSquare, math.min(Game.mapSizeX - spawnSquare, sx + dist*math.cos(angle))))
+			local z = math.floor(math.max(spawnSquare, math.min(Game.mapSizeZ - spawnSquare, sz + dist*math.sin(angle))))
+			local y = Spring.GetGroundHeight(x, z)
+			if IsGoodBurrowSpot(x, y, z) then
+				local score = MinDistSq(x, z, burrows)
+				if (not bestScore) or score > bestScore then
+					bestX, bestY, bestZ, bestScore = x, y, z, score
+				end
+				found = found + 1
+				if found >= HIVE_CANDIDATES then
+					break
+				end
+			end
+		end
+		if bestX then
+			return bestX, bestY, bestZ
+		end
+	end
+	return nil
+end
+
+local function InZone(z, x, zz, radiusMult)
+	if not z then
+		return true
+	end
+	if z.mode == "far" or z.mode == "hive" then
+		local dx, dz = x - z.x, zz - z.z
+		local r = z.r*(radiusMult or 1)
+		return dx*dx + dz*dz <= r*r
+	elseif z.mode == "rect" then
+		return x >= z.x1 and x <= z.x2 and zz >= z.z1 and zz <= z.z2
+	end
+	return GG.CheckStartbox(z.boxID, x, zz, true) and true or false
+end
+
+-- Burrows on metal: a free metal spot (no player unit within minBaseDistance,
+-- nothing built on it). Hive: the spot nearest to the hive (to fromID if
+-- given) within hiveMetalReach, or nearest to the nest point while there is
+-- no burrow. Other zones: inside the zone (Far side also 1.5x), the spot
+-- furthest from the existing burrows. Returns noMetalMap = true when the map
+-- has no discrete metal spots.
+local testMex = UnitDefNames.staticmex and UnitDefNames.staticmex.id
+local function FindMetalBurrowSpot(z, fromID)
+	local spots = GG.metalSpots
+	if not spots then
+		return nil, nil, nil, true
+	end
+	local burrows = BurrowPositions()
+	local fromPos
+	if fromID then
+		local fx, _, fz = spGetUnitPosition(fromID)
+		if fx then
+			fromPos = {{fx, fz}}
+		end
+	end
+	local reachSq = hiveMetalReach*hiveMetalReach
+	local bestX, bestY, bestZ, bestScore
+	for i = 1, #spots do
+		local x, zz = spots[i].x, spots[i].z
+		local score
+		if z and z.mode == "hive" then
+			if burrows[1] then
+				local d = MinDistSq(x, zz, burrows)
+				if d <= reachSq then
+					score = -MinDistSq(x, zz, fromPos or burrows)
+				end
+			else
+				local dx, dz = x - z.x, zz - z.z
+				score = -(dx*dx + dz*dz)
+			end
+		elseif InZone(z, x, zz) then
+			score = math.min(MinDistSq(x, zz, burrows), 1e12) + 1e13
+		elseif z and z.mode == "far" and InZone(z, x, zz, 1.5) then
+			score = math.min(MinDistSq(x, zz, burrows), 1e12)
+		end
+		if score then
+			score = score + random()	-- tie break
+			if (not bestScore) or score > bestScore then
+				local y = Spring.GetGroundHeight(x, zz)
+				if IsGoodBurrowSpot(x, y, zz, testMex) then
+					bestX, bestY, bestZ, bestScore = x, y, zz, score
+				end
+			end
+		end
+	end
+	return bestX, bestY, bestZ
+end
+
+-- Where the next burrow goes. skip = true: no burrow now (no free metal spot).
+local function FindNewBurrowSpot(fromID)
+	local z = GetZone()
+	if burrowMetal then
+		local x, y, zz, noMetalMap = FindMetalBurrowSpot(z, fromID)
+		if x then
+			return x, y, zz
+		end
+		if not noMetalMap then
+			return nil, nil, nil, true
+		end
+	end
+	if z and z.mode == "hive" and next(data.burrows) then
+		local x, y, zz = FindHiveSpot(fromID)
+		if x then
+			return x, y, zz
+		end
+	end
+	if z then
+		local x, y, zz = FindBurrowSpotNearZone(z)
+		if x then
+			return x, y, zz
+		end
+	end
+	return FindVanillaBurrowSpot()
+end
+
 local function SpawnBurrow(number, loc, burrowLevel, force)
-	if data.victory or (data.endgame and not force) then return end
+	if data.victory or ((data.endgame or data.hiveFallen) and not force) then return end
 	if Spring.IsGameOver() then return end
 
-	local t		 = spGetGameSeconds()
 	local unitID
-	--if t < (gracePeriod/4) then return end
-
 	for i=1, (number or 1) do
-		local x, y, z
-		local tries = 0
-		local burrowZoneDef = (not loc) and GetZone()
+		local x, y, z, skip
 		if loc then
 			x, y, z = unpack(loc)
 		else
-			if burrowZoneDef then
-				x, y, z = FindBurrowSpotNearZone(burrowZoneDef)
-			end
-			if not x then
-			repeat
-				x = random(spawnSquare, Game.mapSizeX - spawnSquare)
-				z = random(spawnSquare, Game.mapSizeZ - spawnSquare)
-				y = Spring.GetGroundHeight(x, z)
-				tries = tries + 1
-				local blocking = Spring.TestBuildOrder(testBuilding, x, y, z, 1)
-				if (blocking == 2) then
-					if (lava and Spring.GetGroundHeight(x,z) <= 0) then
-						blocking = 1
-					end
-					
-					local proximity = spGetUnitsInCylinder(x, z, minBaseDistance)
-					local vicinity = spGetUnitsInCylinder(x, z, maxBaseDistance)
-					local humanUnitsInVicinity = false
-					local humanUnitsInProximity = false
-					for j=1, #vicinity, 1 do
-						if (spGetUnitTeam(vicinity[j]) ~= chickenTeamID) then
-							humanUnitsInVicinity = true
-							break
-						end
-					end
-				
-					for j=1, #proximity, 1 do
-						if (spGetUnitTeam(proximity[j]) ~= chickenTeamID) then
-							humanUnitsInProximity = true
-							break
-						end
-					end
-				
-					if (humanUnitsInProximity or not humanUnitsInVicinity) then
-						blocking = 1
-					end
-				end
-			until (blocking == 2 or tries > maxTriesSmall)
-			end
+			x, y, z, skip = FindNewBurrowSpot()
+		end
+		if skip or not x then
+			return unitID
 		end
 
 		unitID = spCreateUnit(burrowName, x, y, z, "n", chickenTeamID)
 		-- handled in UnitCreated()
-		--data.burrows[unitID] = {targetID = unitID, targetDistance = 100000}
-		--UpdateBurrowTarget(unitID, nil)
-		--Spring.SetUnitBlocking(unitID, false)
 	end
 	return unitID
 end
 GG.Chicken.SpawnBurrow = SpawnBurrow
+
+--------------------------------------------------------------------------------
+-- Chicken Defense: burrow builders. A builder walks out of a random burrow to
+-- the spot picked for the next burrow and morphs into it there. Kill it on the
+-- way and the hive does not grow.
+
+local function BuilderCount()
+	return SetCount(data.builders)
+end
+
+local function SpawnBuilder()
+	if data.victory or data.endgame or data.hiveFallen or Spring.IsGameOver() then
+		return false
+	end
+	local burrows = SetToList(data.burrows)
+	if not burrows[1] then
+		return false
+	end
+	local fromID = burrows[random(#burrows)]
+	local bx, by, bz = spGetUnitPosition(fromID)
+	if not bx then
+		return false
+	end
+	local tx, ty, tz, skip = FindNewBurrowSpot(fromID)
+	if skip or not tx then
+		return false
+	end
+	local unitID = spCreateUnit(builderName, bx + random(-60, 60), by, bz + random(-60, 60), "n", chickenTeamID)
+	if not unitID then
+		return false
+	end
+	local _, maxHealth = Spring.GetUnitHealth(unitID)
+	if maxHealth then
+		Spring.SetUnitMaxHealth(unitID, maxHealth*builderHealthMult)
+		spSetUnitHealth(unitID, maxHealth*builderHealthMult)
+	end
+	Spring.SetUnitRulesParam(unitID, "chicken_builder", 1, {inlos = true})
+	spGiveOrderToUnit(unitID, CMD.MOVE, {tx, ty, tz}, 0)
+	data.builders[unitID] = {x = tx, y = ty, z = tz, deadline = spGetGameFrame() + builderTimeout*30}
+	return true
+end
+
+local function UpdateBuilders(n)
+	if not next(data.builders) then
+		Spring.SetGameRulesParam("chicken_builders", 0)
+		return
+	end
+	local done = {}
+	for unitID, b in pairs(data.builders) do
+		local x, y, z = spGetUnitPosition(unitID)
+		if x and not data.endgame then
+			local dx, dz = b.x - x, b.z - z
+			local arrived = dx*dx + dz*dz < builderArriveDist*builderArriveDist
+			if arrived or n >= b.deadline then
+				local bx, by, bz
+				if IsGoodBurrowSpot(b.x, b.y, b.z, burrowMetal and GG.metalSpots and testMex or nil) then
+					bx, by, bz = b.x, b.y, b.z
+				elseif (not burrowMetal) and IsGoodBurrowSpot(x, y, z) then
+					bx, by, bz = x, y, z
+				end
+				if bx then
+					done[#done + 1] = {unitID, bx, by, bz}
+				else
+					-- spot taken or players nearby: go somewhere else
+					local tx, ty, tz, skip = FindNewBurrowSpot(unitID)
+					if tx and not skip then
+						b.x, b.y, b.z = tx, ty, tz
+						spGiveOrderToUnit(unitID, CMD.MOVE, {tx, ty, tz}, 0)
+					end
+					b.deadline = n + builderTimeout*30
+				end
+			elseif not Spring.GetUnitCurrentCommand(unitID) then
+				spGiveOrderToUnit(unitID, CMD.MOVE, {b.x, b.y, b.z}, 0)
+			end
+		end
+	end
+	for i = 1, #done do
+		local unitID, x, y, z = done[i][1], done[i][2], done[i][3], done[i][4]
+		data.builders[unitID] = nil
+		Spring.DestroyUnit(unitID, false, true)
+		Spring.SpawnCEG("dirt", x, y, z)
+		SpawnBurrow(1, {x, y, z})
+	end
+	Spring.SetGameRulesParam("chicken_builders", BuilderCount())
+end
 
 -- spawns arbitrary unit(s) obeying min and max distance from human units
 -- supports spawning in batches
@@ -1164,14 +1431,31 @@ local function SetMorphFrame()
 	Spring.Echo("Next morph in: " .. math.ceil((data.morphFrame - spGetGameFrame())/30) .. " seconds")
 end
 
-local QUEEN_TYPES = {"classic", "brood", "twins", "digger", "siege"}
+local QUEEN_TYPES = {"classic", "brood", "twins", "digger", "siege", "sky"}
 local QUEEN_TYPE_NAMES = {
 	classic = "Classic Queen",
 	brood = "Brood Mother",
 	twins = "Twin Queens",
 	digger = "Burrowing Queen",
 	siege = "Siege Queen",
+	sky = "Sky Queen",
 }
+
+-- adaptive queen: picked against the weak spot of the players' army
+local function AdaptiveQueenType()
+	local static = data.armyStatic
+	local mobile = data.armyAir + data.armyAA + data.armyGround
+	if mobile < queenAdaptiveMobileMin then
+		return "digger", "you have almost no mobile army"
+	elseif static < queenAdaptiveStaticMin then
+		return "siege", "your static defenses are thin"
+	elseif data.armyAntiAir < queenAdaptiveAntiAirMin then
+		return "sky", "you have almost no anti-air"
+	elseif static > queenAdaptiveStaticBrood then
+		return "brood", "you sit behind your turrets"
+	end
+	return "classic", "your army is balanced"
+end
 
 -- vanilla placement: a free spot away from human units
 local function FindQueenSpot()
@@ -1242,7 +1526,12 @@ end
 
 local function PlanQueen()
 	local qt = queenType
-	if not QUEEN_TYPE_NAMES[qt] then
+	local reason
+	if qt == "adaptive" then
+		qt, reason = AdaptiveQueenType()
+		echo(("Chicken Defense: adaptive queen %s (static %.0f%%, mobile %.0f%%, anti-air %.0f%%)"):format(qt,
+			100*data.armyStatic, 100*(data.armyAir + data.armyAA + data.armyGround), 100*data.armyAntiAir))
+	elseif not QUEEN_TYPE_NAMES[qt] then
 		qt = QUEEN_TYPES[random(#QUEEN_TYPES)]
 	end
 	local x, y, z
@@ -1260,8 +1549,8 @@ local function PlanQueen()
 		Spring.SetGameRulesParam("chicken_queen_x", math.floor(x))
 		Spring.SetGameRulesParam("chicken_queen_z", math.floor(z))
 	end
-	echo("Chicken Defense: the " .. QUEEN_TYPE_NAMES[qt] .. " is coming!")
-	_G.chickenEventArgs = {type = "queenWarn", QUEEN_TYPE_NAMES[qt]}
+	echo("Chicken Defense: the " .. QUEEN_TYPE_NAMES[qt] .. " is coming!" .. (reason and (" (" .. reason .. ")") or ""))
+	_G.chickenEventArgs = {type = "queenWarn", QUEEN_TYPE_NAMES[qt], reason, math.max(0, math.floor(data.queenTime - spGetGameSeconds() + 0.5))}
 	SendToUnsynced("ChickenEvent")
 	_G.chickenEventArgs = nil
 	return data.queenPlan
@@ -1305,6 +1594,10 @@ local function SpawnQueen()
 		local flyID = CreateQueen(queenName, x - 150, y, z, queenHealthMod)
 		queenID = landID or flyID
 		data.morphFrame = -1
+	elseif qt == "sky" then
+		-- stays in the air
+		data.morphFrame = -1
+		queenID = CreateQueen(queenName, x, y, z, queenHealthMod)
 	elseif qt == "classic" then
 		SetMorphFrame()
 		-- the classic queen starts in a random form
@@ -1568,6 +1861,9 @@ local function Wave()
 	end
 	
 	squadNumber = squadNumber * waveIntervalMult -- Chicken Defense: fewer, bigger waves
+	if burrowMetal then
+		squadNumber = squadNumber * metalBurrowWaveMult -- fewer burrows, each one stronger
+	end
 	--if data.queenID then squadNumber = squadNumber/2 end
 	local chicken1Number = math.ceil(waveRatio * squadNumber * chickenTypes[chicken1Name].squadSize)
 	local chicken2Number = math.floor((1-waveRatio) * squadNumber * chickenTypes[chicken2Name].squadSize)
@@ -1721,6 +2017,14 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 		if name == burrowName then
 			data.burrows[unitID] = {targetID = unitID, targetDistance = 100000}
 			UpdateBurrowTarget(unitID, nil)
+			data.burrowsEver = true
+			if burrowMetal then
+				local _, maxHealth = Spring.GetUnitHealth(unitID)
+				if maxHealth then
+					Spring.SetUnitMaxHealth(unitID, maxHealth*metalBurrowHealthMult)
+					spSetUnitHealth(unitID, maxHealth*metalBurrowHealthMult)
+				end
+			end
 		end
 		local n = Spring.GetGameRulesParam(name.."Count") or 0
 		Spring.SetGameRulesParam(name.."Count", n+1)
@@ -1790,25 +2094,49 @@ function gadget:GameFrame(n)
 		
 		local t = spGetGameSeconds()
 
+		-- Chicken Defense: queen trigger "hive"/"either": the hive is gone
+		if queenTrigger ~= "time" and data.burrowsEver and burrowCount == 0 and not next(data.builders)
+				and (not data.hiveFallen) and (not data.endgame) and (not endlessMode) and (not pvp) and t >= queenMinTime then
+			data.hiveFallen = true
+			if not data.queenPlan then
+				data.queenTime = t + queenWarnTime
+				Spring.SetGameRulesParam("queenTime", data.queenTime)
+			end
+			echo("Chicken Defense: the hive has fallen. The queen comes for revenge!")
+			if not data.queenPlan then
+				PlanQueen()
+			end
+		end
+
 		local timeSinceLastSpawn = t - data.timeOfLastSpawn
 		local burrowSpawnTime = burrowSpawnRate*0.25*(burrowCount+1)
+		local builderCount = burrowBuilders and BuilderCount() or 0
 		
-		if (burrowSpawnTime < timeSinceLastSpawn and burrowCount < maxBurrows) then
-			SpawnBurrow()
+		if (burrowSpawnTime < timeSinceLastSpawn and burrowCount + builderCount < maxBurrows) then
+			-- with builders, burrows only appear by themselves while there is none
+			-- (the first nest, or after the hive was wiped out)
+			if burrowBuilders and (burrowCount > 0 or builderCount > 0) then
+				SpawnBuilder()
+			else
+				SpawnBurrow()
+			end
 			data.timeOfLastSpawn = t
 			_G.chickenEventArgs = {type="burrowSpawn"}
 			SendToUnsynced("ChickenEvent")
 			_G.chickenEventArgs = nil
 		end
+		if burrowBuilders then
+			UpdateBuilders(n)
+		end
 	
 		UpdateArmyValue()
 		
 		-- Chicken Defense: announce the queen type queenWarnTime before she comes
-		if (not data.queenPlan) and (not data.endgame) and (not endlessMode) and (not pvp) and (t >= data.queenTime - queenWarnTime) then
+		if (not data.queenPlan) and (not data.endgame) and (not endlessMode) and (not pvp) and queenTrigger ~= "hive" and (t >= data.queenTime - queenWarnTime) then
 			PlanQueen()
 		end
 		
-		if (t >= data.queenTime) and (not endlessMode) then
+		if (t >= data.queenTime) and (not endlessMode) and (queenTrigger ~= "hive" or data.hiveFallen or pvp) then
 			if (not data.endgame) then
 				_G.chickenEventArgs = {type="queen", data.queenPlan and QUEEN_TYPE_NAMES[data.queenPlan.type]}
 				SendToUnsynced("ChickenEvent")
@@ -1851,7 +2179,7 @@ function gadget:GameFrame(n)
 			local chickens = spGetTeamUnits(chickenTeamID)
 			for i=1,#chickens do
 				local unitID = chickens[i]
-				if not Spring.GetUnitCurrentCommand(unitID) then
+				if not Spring.GetUnitCurrentCommand(unitID) and not data.builders[unitID] then
 					--AttackNearestEnemy(unitID)
 					if (difficulty > 1) and (unitID == data.queenID) then
 						spGiveOrderToUnit(unitID, CMD_RAW_MOVE, data.targetCache, CMD.OPT_SHIFT)
@@ -1877,6 +2205,7 @@ end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 	data.chickenBirths[unitID] = nil
+	data.builders[unitID] = nil
 	if data.targets[unitID] then
 		data.targets[unitID] = nil
 		for burrow, burrowdata in pairs(data.burrows) do
@@ -1944,7 +2273,10 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 	
 		if alwaysEggs then SpawnEggs(spGetUnitPosition(unitID)) end
 		if (eggs) then SpawnEggs(spGetUnitPosition(unitID)) end
-		if (respawnBurrows) or (random() < burrowRespawnChance) then
+		-- Chicken Defense: no free respawn with builders, nor of the last burrow
+		-- when killing the hive brings the queen
+		local hiveTrigger = queenTrigger ~= "time" and count == 0 and spGetGameSeconds() >= queenMinTime
+		if (not burrowBuilders) and (not hiveTrigger) and ((respawnBurrows) or (random() < burrowRespawnChance)) then
 			--echo("Respawning burrow")
 			SpawnBurrow()
 		end
@@ -2037,6 +2369,8 @@ function gadget:Initialize()
 	Spring.SetGameRulesParam("queenTime", data.queenTime)
 	Spring.SetGameRulesParam("humanAggro", 0)
 	Spring.SetGameRulesParam("difficulty", difficulty)
+	Spring.SetGameRulesParam("chicken_queen_trigger", queenTrigger)
+	Spring.SetGameRulesParam("chicken_queen_mintime", queenMinTime)
 
 	for unitName in pairs(chickenTypes) do
 		SetupUnit(unitName)

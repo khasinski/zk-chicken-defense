@@ -418,6 +418,35 @@ queenArmyHPMax = 10			-- at most this many times the normal queen health
 queenEnrageAt = {0.66, 0.33}	-- health fractions at which the queen enrages
 broodInterval = 12			-- seconds between Brood Mother hatches
 siegeBurrowInterval = 60	-- seconds between burrows raised by the Siege Queen
-queenTypeHealth = {classic = 1, brood = 0.6, twins = 0.55, digger = 0.8, siege = 1.5}
+queenTypeHealth = {classic = 1, brood = 0.6, twins = 0.55, digger = 0.8, siege = 1.5, sky = 1}
+-- adaptive queen: shares of the players' combat value (smoothed), checked in this order
+queenAdaptiveMobileMin = 0.25	-- less mobile army than this: Burrowing Queen
+queenAdaptiveStaticMin = 0.25	-- fewer static defenses than this: Siege Queen
+queenAdaptiveAntiAirMin = 0.05	-- less anti-air than this: Sky Queen
+queenAdaptiveStaticBrood = 0.6	-- more static defenses than this: Brood Mother; otherwise Classic
+
+-- Queen trigger: "time" (vanilla timer), "hive" (when no burrow and no builder
+-- is left, but not before queenMinTime) or "either" (whichever comes first)
+queenTrigger = modoptions.chicken_queentrigger or "time"
+queenMinTime = (tonumber(modoptions.chicken_queenmintime) or 20)*60
+
+-- Hive burrow zone: one nest on the far side that grows burrow by burrow
+hiveSeedRadius = 600		-- the first burrow appears this close to the far point
+hiveMinDist = 400			-- a new burrow appears this far from an existing one ...
+hiveMaxDist = 900			-- ... and no further
+hiveMetalReach = 1400		-- with burrows on metal: how far from the hive a metal spot may be
+
+-- Burrows only on free metal spots; fewer burrows, so each is stronger
+burrowMetal = Spring.Utilities.tobool(modoptions.chicken_burrowmetal)
+metalBurrowHealthMult = 3
+metalBurrowWaveMult = 2		-- chickens per burrow and wave
+
+-- Burrow builders: after the first burrow, new burrows are only made by a
+-- builder chicken that walks out of a burrow and morphs into a new one
+burrowBuilders = Spring.Utilities.tobool(modoptions.chicken_burrowbuilders)
+builderName = "chicken_drone"
+builderHealthMult = 6
+builderTimeout = 180		-- seconds; then it digs in where it stands (or picks a new spot)
+builderArriveDist = 120
 --------------------------------------------------------------------------------
 --------------------------------------------------------------------------------
