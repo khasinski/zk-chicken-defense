@@ -1101,16 +1101,18 @@ end
 --------------------------------------------------------------------------------
 -- Creep Growth "night": the creep is a set of grid cells (data.creepCount[i] = 1)
 
--- night?, seconds until the next switch. Day until the first wave, then night
--- and day alternate.
+-- night?, seconds until the next switch. The first night comes after a full
+-- day (or the grace period, if that is longer: Zero-K shortens the grace
+-- period with more players), then night and day alternate.
+local firstNight = math.max(gracePeriod, dayLength)
 local function NightInfo(t)
 	if not creepNightMode then
 		return false, math.huge
 	end
-	if t < gracePeriod then
-		return false, gracePeriod - t
+	if t < firstNight then
+		return false, firstNight - t
 	end
-	local c = (t - gracePeriod) % (nightLength + dayLength)
+	local c = (t - firstNight) % (nightLength + dayLength)
 	if c < nightLength then
 		return true, nightLength - c
 	end

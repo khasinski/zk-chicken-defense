@@ -1133,7 +1133,7 @@ local options = {
   {
     key    = 'chicken_daylength',
     name   = 'Day Length (minutes)',
-    desc   = 'Creep Growth "Day and Night": how long a day lasts. The first night starts when the first wave would come.',
+    desc   = 'Creep Growth "Day and Night": how long a day lasts. The first night comes after a full day (the first wave waits for it).',
     type   = 'number',
     section= 'chickensettings',
     def    = 4,
