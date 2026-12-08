@@ -471,8 +471,12 @@ creepMetalSpotDist = 120	-- a spot with a burrow (or a growing one) this close i
 dayLength = (tonumber(modoptions.chicken_daylength) or 4)*60
 nightLength = (tonumber(modoptions.chicken_nightlength) or 3)*60
 nightSpawnInterval = 30		-- seconds between packs crawling out of the creep at night
-nightSpawnCellsPerChicken = 25	-- pack size = creep cells / this
-nightSpawnMax = 40			-- chickens per pack at most
+nightSpawnCellsPerChicken = 20	-- pack size = creep cells / this
+nightSpawnMax = 120			-- chickens per pack at most
+-- in "night" the creep, not the burrow count, sets how hard the nights are
+creepWaveCells = 800		-- waves get +100% for every this many creep cells past the first
+creepTechPerCell = 0.25		-- seconds of chicken tech per creep cell
+creepTechMax = 900			-- at most this many seconds
 cleanseRadius = 160			-- by day your ground units cleanse creep edge cells this close
 cleanseChance = 0.25		-- per cell and second
 

@@ -647,6 +647,8 @@ local function IsChickenTechAvailable(chickenName, chickenDef, time, techMod)
 	return true
 end
 
+local CreepCellCount -- Creep Growth "night", defined with the creep grid
+
 local function ChooseChicken(units, useTech)
 	local s = spGetGameSeconds() + math.floor(gameFrameOffset/30)
 	units = units or chickenTypes
@@ -654,6 +656,11 @@ local function ChooseChicken(units, useTech)
 	local techMod = 0
 	if useTech then
 		techMod = data.totalTechAccel
+		if creepNightMode then
+			-- Creep Growth "night": the tech never goes behind the clock and
+			-- the creep pushes it forward
+			techMod = math.max(techMod, 0) + math.min(CreepCellCount()*creepTechPerCell, creepTechMax)
+		end
 		if armyScale > 0 then
 			-- Chicken Defense: killing burrows cannot push the chickens behind the
 			-- clock, and a big army makes them tech up faster
@@ -1305,7 +1312,7 @@ local function PublishGrid()
 	Spring.SetGameRulesParam("chicken_creep_grid", table.concat(runs, ","))
 end
 
-local function CreepCellCount()
+CreepCellCount = function()
 	return SetCount(data.creepCount)
 end
 
@@ -2491,6 +2498,11 @@ local function Wave()
 	end
 	
 	squadNumber = squadNumber * waveIntervalMult -- Chicken Defense: fewer, bigger waves
+	if creepNightMode then
+		-- Creep Growth "night": the bigger the creep, the bigger the waves
+		local cells = CreepCellCount()
+		squadNumber = squadNumber * (1 + math.max(0, cells - creepWaveCells)/creepWaveCells)
+	end
 	if burrowMetal then
 		squadNumber = squadNumber * metalBurrowWaveMult -- fewer burrows, each one stronger
 	end
