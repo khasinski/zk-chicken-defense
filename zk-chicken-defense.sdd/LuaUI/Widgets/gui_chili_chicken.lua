@@ -372,6 +372,17 @@ local function UpdateRules()
 		elseif speed then
 			substr = " (Speed)"
 		end
+		-- Creep Growth "Day and Night": time left of the day or the night
+		local switch = Spring.GetGameRulesParam("chicken_daynight_switch")
+		if switch then
+			local left = math.max(0, math.floor(switch - Spring.GetGameSeconds()))
+			local clock = ("%d:%02d"):format(math.floor(left/60), left%60)
+			if Spring.GetGameRulesParam("chicken_night") == 1 then
+				substr = substr .. " | \255\150\150\255Night\008 " .. clock
+			else
+				substr = substr .. " | \255\255\230\120Day\008 " .. clock
+			end
+		end
 		label_mode:SetCaption("Mode: " .. configs.difficulties[gameInfo.difficulty] .. substr)
 	end
 end
@@ -635,7 +646,7 @@ function widget:Shutdown()
 end
 
 function widget:GameFrame(n)
-	if (n%60< 1) then UpdateRules() end
+	if (n%30< 1) then UpdateRules() end
 	-- every second for smoother countdown
 	if (n%30< 1) then UpdateAnger() end
 end

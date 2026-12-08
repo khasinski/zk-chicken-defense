@@ -462,6 +462,19 @@ motherNestCreepMult = 1.5
 creepMetalBuildTime = 45	-- seconds for a burrow to grow on a covered metal spot
 creepMetalPlayerDist = 400	-- no burrow starts while player units are this close to the spot
 creepMetalSpotDist = 120	-- a spot with a burrow (or a growing one) this close is taken
+-- Creep Growth "night" (day and night, like Rise to Ruins): burrows grow on
+-- covered metal as with "metal", but the creep is a grid of cells that spreads
+-- unevenly and only at night, stays after its burrow dies and is cleansed by
+-- day where your ground units stand. Waves only come at night, chickens also
+-- crawl out of the creep itself, and at dawn chickens on the creep go back
+-- into it (elites stay).
+dayLength = (tonumber(modoptions.chicken_daylength) or 4)*60
+nightLength = (tonumber(modoptions.chicken_nightlength) or 3)*60
+nightSpawnInterval = 30		-- seconds between packs crawling out of the creep at night
+nightSpawnCellsPerChicken = 25	-- pack size = creep cells / this
+nightSpawnMax = 40			-- chickens per pack at most
+cleanseRadius = 160			-- by day your ground units cleanse creep edge cells this close
+cleanseChance = 0.25		-- per cell and second
 
 -- Burrow spawn interval multiplier (> 1: burrows appear less often)
 burrowRateMult = tonumber(modoptions.chicken_burrowrate) or 1

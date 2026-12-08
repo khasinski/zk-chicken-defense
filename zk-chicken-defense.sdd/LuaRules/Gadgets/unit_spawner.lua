@@ -142,7 +142,10 @@ local data = {
 	onCreep = {},		-- chicken unitID -> true while it has the creep speed bonus
 	motherNestID = nil,	-- Mother Nest unitID while alive
 	motherNestDead = false,
-	growingBurrows = {},	-- Creep Growth "metal": nanoframe unitID -> {x, z, progress}
+	growingBurrows = {},
+	wasNight = false,		-- Creep Growth "night"
+	nextNightPack = 0,
+	despawning = {},		-- unitID -> true: chickens going back into the creep at dawn	-- Creep Growth "metal": nanoframe unitID -> {x, z, progress}
 }
 
 _G.data = data
@@ -295,7 +298,9 @@ echo("Chicken configured for "..playerCount.." players")
 burrowSpawnRate = burrowSpawnRate/(malus*0.8 + 0.2)/SetCount(computerTeams)
 -- Creep Growth "metal": the creep speed replaces the burrow spawn rate
 -- (45 s = Normal difficulty with one player = speed 1)
-local creepMetalMode = (burrowZone == "creep") and creepGrowth == "metal"
+-- "night" grows burrows on metal too (see creepNightMode for the rest)
+local creepMetalMode = (burrowZone == "creep") and (creepGrowth == "metal" or creepGrowth == "night")
+local creepNightMode = (burrowZone == "creep") and creepGrowth == "night"
 if creepMetalMode then
 	local aggression = math.max(0.3, math.min(3, 45/burrowSpawnRate/burrowRateMult))
 	creepGrowRate = creepGrowRate*aggression
@@ -1093,8 +1098,227 @@ local function AddCreepSource(burrowID)
 	src.r = creepStartRadius
 end
 
+--------------------------------------------------------------------------------
+-- Creep Growth "night": the creep is a set of grid cells (data.creepCount[i] = 1)
+
+-- night?, seconds until the next switch. Day until the first wave, then night
+-- and day alternate.
+local function NightInfo(t)
+	if not creepNightMode then
+		return false, math.huge
+	end
+	if t < gracePeriod then
+		return false, gracePeriod - t
+	end
+	local c = (t - gracePeriod) % (nightLength + dayLength)
+	if c < nightLength then
+		return true, nightLength - c
+	end
+	return false, nightLength + dayLength - c
+end
+GG.Chicken.NightInfo = NightInfo
+
+local gridDirty = true
+
+local function SetCorrupt(i, on)
+	if on then
+		if not data.creepCount[i] then
+			data.creepCount[i] = 1
+			SetCellMask(i, true)
+			gridDirty = true
+		end
+	elseif data.creepCount[i] then
+		data.creepCount[i] = nil
+		SetCellMask(i, false)
+		gridDirty = true
+	end
+end
+
+local function CellCentre(i)
+	return (i % CREEP_NX + 0.5)*creepCell, (math.floor(i/CREEP_NX) + 0.5)*creepCell
+end
+
+local function ForCellsInRadius(x, z, r, fn)
+	local cx0 = math.max(0, math.floor((x - r)/creepCell))
+	local cx1 = math.min(CREEP_NX - 1, math.floor((x + r)/creepCell))
+	local cz0 = math.max(0, math.floor((z - r)/creepCell))
+	local cz1 = math.min(CREEP_NZ - 1, math.floor((z + r)/creepCell))
+	local r2 = r*r
+	for cz = cz0, cz1 do
+		local dz = (cz + 0.5)*creepCell - z
+		for cx = cx0, cx1 do
+			local dx = (cx + 0.5)*creepCell - x
+			if dx*dx + dz*dz <= r2 then
+				fn(cx + cz*CREEP_NX)
+			end
+		end
+	end
+end
+
+local function Neighbours(i)
+	local cx, cz = i % CREEP_NX, math.floor(i/CREEP_NX)
+	local n = {}
+	if cx > 0 then n[#n + 1] = i - 1 end
+	if cx < CREEP_NX - 1 then n[#n + 1] = i + 1 end
+	if cz > 0 then n[#n + 1] = i - CREEP_NX end
+	if cz < CREEP_NZ - 1 then n[#n + 1] = i + CREEP_NX end
+	return n
+end
+
+local function IsEdgeCell(i)
+	local n = Neighbours(i)
+	for k = 1, #n do
+		if not data.creepCount[n[k]] then
+			return true
+		end
+	end
+	return false
+end
+
+-- living burrows: {x, z, reach}
+local function BurrowReach()
+	local list = {}
+	for unitID in pairs(data.burrows) do
+		local x, _, z = spGetUnitPosition(unitID)
+		if x then
+			local r = (unitID == data.motherNestID) and creepMaxRadius*motherNestCreepMult or creepMaxRadius
+			if data.creepStalled then
+				r = math.max(r, 2*creepMaxRadius) -- no free metal under the creep: reach further
+			end
+			list[#list + 1] = {x, z, r}
+		end
+	end
+	return list
+end
+
+local function CorruptCore(unitID)
+	local x, _, z = spGetUnitPosition(unitID)
+	if x then
+		ForCellsInRadius(x, z, creepStartRadius, function(i) SetCorrupt(i, true) end)
+	end
+end
+
+local function SpreadCorruption(burrows)
+	local p = math.min(1, creepGrowRate/creepCell)
+	local new = {}
+	-- sorted, so every client walks the cells in the same order
+	local cells = {}
+	for i in pairs(data.creepCount) do
+		cells[#cells + 1] = i
+	end
+	table.sort(cells)
+	for k = 1, #cells do
+		local n = Neighbours(cells[k])
+		for j = 1, #n do
+			local c = n[j]
+			if not data.creepCount[c] and not new[c] and random() < p then
+				local x, z = CellCentre(c)
+				for b = 1, #burrows do
+					local dx, dz = x - burrows[b][1], z - burrows[b][2]
+					if dx*dx + dz*dz <= burrows[b][3]*burrows[b][3] then
+						new[c] = true
+						break
+					end
+				end
+			end
+		end
+	end
+	local list = {}
+	for c in pairs(new) do
+		list[#list + 1] = c
+	end
+	table.sort(list)
+	for k = 1, #list do
+		SetCorrupt(list[k], true)
+	end
+end
+
+-- by day ground units of the players clean creep edge cells around them,
+-- except right next to living (or growing) burrows
+local function CleanseCorruption()
+	local protect = {}
+	for _, set in ipairs({data.burrows, data.growingBurrows}) do
+		for unitID in pairs(set) do
+			local x, _, z = spGetUnitPosition(unitID)
+			if x then
+				protect[#protect + 1] = {x, z}
+			end
+		end
+	end
+	local protectR2 = (creepStartRadius + creepCell)^2
+	local cleaned = {}
+	for teamID in pairs(humanTeams) do
+		local units = spGetTeamUnits(teamID)
+		for u = 1, #units do
+			local unitID = units[u]
+			local ud = UnitDefs[spGetUnitDefID(unitID)]
+			if ud and not ud.canFly then
+				local x, _, z = spGetUnitPosition(unitID)
+				if x and CreepAt(x, z) or (x and CreepAt(x + cleanseRadius, z)) or (x and CreepAt(x - cleanseRadius, z))
+						or (x and CreepAt(x, z + cleanseRadius)) or (x and CreepAt(x, z - cleanseRadius)) then
+					ForCellsInRadius(x, z, cleanseRadius, function(i)
+						if data.creepCount[i] and not cleaned[i] and random() < cleanseChance and IsEdgeCell(i) then
+							local cx, cz = CellCentre(i)
+							for b = 1, #protect do
+								local dx, dz = cx - protect[b][1], cz - protect[b][2]
+								if dx*dx + dz*dz < protectR2 then
+									return
+								end
+							end
+							cleaned[i] = true
+						end
+					end)
+				end
+			end
+		end
+	end
+	local list = {}
+	for c in pairs(cleaned) do
+		list[#list + 1] = c
+	end
+	table.sort(list)
+	for k = 1, #list do
+		SetCorrupt(list[k], false)
+	end
+end
+
+-- run lengths of the grid row by row, starting with a run of clean cells
+local function PublishGrid()
+	if not gridDirty then
+		return
+	end
+	gridDirty = false
+	local runs = {}
+	local cur, len = false, 0
+	for i = 0, CREEP_NX*CREEP_NZ - 1 do
+		local v = data.creepCount[i] ~= nil
+		if v == cur then
+			len = len + 1
+		else
+			runs[#runs + 1] = len
+			cur, len = v, 1
+		end
+	end
+	runs[#runs + 1] = len
+	Spring.SetGameRulesParam("chicken_creep_grid", table.concat(runs, ","))
+end
+
+local function CreepCellCount()
+	return SetCount(data.creepCount)
+end
+
 local function PublishCreep()
 	local parts = {}
+	if creepNightMode then
+		for unitID in pairs(data.burrows) do
+			local x, _, z = spGetUnitPosition(unitID)
+			if x then
+				parts[#parts + 1] = ("%d,%d,0,0"):format(x, z)
+			end
+		end
+		Spring.SetGameRulesParam("chicken_creep", table.concat(parts, ";"))
+		return
+	end
 	for i = 1, #data.creepSources do
 		local src = data.creepSources[i]
 		local srcMax = src.maxR or creepMaxRadius
@@ -1209,6 +1433,29 @@ end
 
 -- once a second
 local function UpdateCreep()
+	if creepNightMode then
+		local night = NightInfo(spGetGameSeconds())
+		local burrows = BurrowReach()
+		for unitID in pairs(data.burrows) do
+			CorruptCore(unitID)
+		end
+		if night then
+			SpreadCorruption(burrows)
+		else
+			CleanseCorruption()
+		end
+		PublishGrid()
+		PublishCreep()
+		local units = spGetTeamUnits(chickenTeamID)
+		for i = 1, #units do
+			local unitID = units[i]
+			local x, _, z = spGetUnitPosition(unitID)
+			if x then
+				UpdateCreepSpeed(unitID, CreepAt(x, z) and not data.queens[unitID])
+			end
+		end
+		return
+	end
 	local sources = data.creepSources
 	local keep = {}
 	for i = 1, #sources do
@@ -2408,7 +2655,9 @@ RegisterBurrow = function(unitID)
 	data.burrows[unitID] = {targetID = unitID, targetDistance = 100000}
 	UpdateBurrowTarget(unitID, nil)
 	data.burrowsEver = true
-	if creepMode then
+	if creepNightMode then
+		CorruptCore(unitID)
+	elseif creepMode then
 		AddCreepSource(unitID)
 	end
 end
@@ -2462,7 +2711,105 @@ function gadget:GameStart()
 	Spring.SetGameRulesParam("chicken_elite_every", eliteEvery)
 end
 
+--------------------------------------------------------------------------------
+-- Creep Growth "night": packs crawling out of the creep, dawn
+
+local function NightPack()
+	if data.victory or data.endgame or Spring.IsGameOver() then
+		return
+	end
+	local total = CreepCellCount()
+	local count = math.min(nightSpawnMax, math.floor(total/nightSpawnCellsPerChicken))
+	if count < 1 then
+		return
+	end
+	local edge = {}
+	local cells = {}
+	for i in pairs(data.creepCount) do
+		cells[#cells + 1] = i
+	end
+	table.sort(cells)
+	for k = 1, #cells do
+		if IsEdgeCell(cells[k]) then
+			edge[#edge + 1] = cells[k]
+		end
+	end
+	if not edge[1] then
+		return
+	end
+	local name = (data.nextWave and data.nextWave[1]) or ChooseChicken(chickenTypes, true)
+	if not name then
+		return
+	end
+	local groups = math.min(4, count)
+	local now = spGetGameSeconds()
+	for g = 1, groups do
+		local x, z = CellCentre(edge[random(#edge)])
+		for c = 1, math.floor(count/groups) do
+			local sx = x + random(-48, 48)
+			local sz = z + random(-48, 48)
+			local unitID = spCreateUnit(name, sx, Spring.GetGroundHeight(sx, sz), sz, "n", chickenTeamID)
+			if unitID then
+				spGiveOrderToUnit(unitID, CMD.MOVE_STATE, CMD_MOVESTATE_ROAM, 0)
+				if data.targetCache then
+					spGiveOrderToUnit(unitID, CMD_FIGHT, data.targetCache, 0)
+				end
+				data.chickenBirths[unitID] = now
+			end
+		end
+	end
+end
+
+-- at dawn the chickens on the creep go back into it (not elites, queens,
+-- burrows, turrets or builders)
+local function Dawn()
+	local units = spGetTeamUnits(chickenTeamID)
+	local gone = 0
+	for i = 1, #units do
+		local unitID = units[i]
+		local name = UnitDefs[spGetUnitDefID(unitID)].name
+		if chickenTypes[name] and not data.queens[unitID] and not data.builders[unitID]
+				and Spring.GetUnitRulesParam(unitID, "chicken_elite") ~= 1 then
+			local x, _, z = spGetUnitPosition(unitID)
+			if x and CreepAt(x, z) then
+				data.despawning[unitID] = true
+				Spring.DestroyUnit(unitID, false, true)
+				gone = gone + 1
+			end
+		end
+	end
+	echo("Chicken Defense: dawn. " .. gone .. " chickens went back into the creep")
+end
+
+local function UpdateDayNight(t)
+	local night, left = NightInfo(t)
+	Spring.SetGameRulesParam("chicken_night", night and 1 or 0)
+	Spring.SetGameRulesParam("chicken_daynight_switch", t + left)
+	if night and not data.wasNight then
+		echo("Chicken Defense: night falls")
+		data.nextNightPack = t + nightSpawnInterval
+	elseif data.wasNight and not night then
+		Dawn()
+	end
+	data.wasNight = night
+	if night and t >= data.nextNightPack then
+		data.nextNightPack = t + nightSpawnInterval
+		NightPack()
+	end
+end
+
 function gadget:GameFrame(n)
+	-- Chicken Defense: Creep Growth "night": waves wait for the night
+	if creepNightMode and n > data.waveSchedule and not data.victory then
+		local night, left = NightInfo(n/30)
+		if not night then
+			data.waveSchedule = n + math.ceil(left*30) + 1
+			Spring.SetGameRulesParam("chicken_wave_frame", data.waveSchedule)
+			if data.nextWave then
+				Spring.SetGameRulesParam("chicken_next_frame", data.waveSchedule)
+			end
+		end
+	end
 	--if ((n+19 - gracePeriod*30) % (30 * chickenSpawnRate) < 0.1) and (n - gracePeriod*30 > 0) then
 	--if data.waveSchedule[n] then
 	-- Chicken Defense: pre-roll the next wave and announce it
@@ -2541,9 +2888,12 @@ function gadget:GameFrame(n)
 		end
 		if creepMode then
 			UpdateCreep()
-			if creepMetalMode then
+			if creepMetalMode and not (creepNightMode and not NightInfo(t)) then
 				UpdateGrowingBurrows()
 				StartGrowingBurrows()
+			end
+			if creepNightMode then
+				UpdateDayNight(t)
 			end
 		end
 	
@@ -2623,6 +2973,12 @@ end
 
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 	data.chickenBirths[unitID] = nil
+	if data.despawning[unitID] then
+		-- went back into the creep at dawn: not a kill, no egg
+		data.despawning[unitID] = nil
+		data.onCreep[unitID] = nil
+		return
+	end
 	data.builders[unitID] = nil
 	data.onCreep[unitID] = nil
 	data.growingBurrows[unitID] = nil
@@ -2804,6 +3160,9 @@ function gadget:Initialize()
 	if creepMode then
 		Spring.SetGameRulesParam("chicken_creep", "")
 		Spring.SetGameRulesParam("chicken_creep_max", creepMaxRadius)
+		Spring.SetGameRulesParam("chicken_creep_nx", CREEP_NX)
+		Spring.SetGameRulesParam("chicken_creep_nz", CREEP_NZ)
+		Spring.SetGameRulesParam("chicken_creep_cell", creepCell)
 	end
 
 	for unitName in pairs(chickenTypes) do

@@ -8,6 +8,7 @@ A mutator for [Zero-K](https://zero-k.info) that reworks the chicken mode for de
 - six queen types (Classic, Brood Mother, Twin Queens, Burrowing Queen, Siege Queen, Sky Queen) that enrage at 66% and 33% health and get health scaled to your army; random, fixed, or adaptive (picked against the weak spot of your army);
 - optional growing hive (burrows spread from one nest towards you), burrows only on free metal spots, builder chickens that carry the hive forward, and a queen that comes when you destroy the hive instead of on a timer;
 - optional creep (Burrow Zone: Creep): a living field that grows around every burrow, new burrows appear only on it, players cannot build on it (extractors included), chickens run faster on it, and it recedes when its burrow dies. With Creep Growth "Metal Spots" there is no burrow timer: every free metal spot the creep covers grows a new burrow, and the creep speed (scaled by difficulty and player count) sets the pace.
+- optional day and night (Creep Growth "Day and Night", inspired by Rise to Ruins): the creep spreads unevenly and only at night, stays after its burrow dies and is cleansed by day around your ground units; waves come only at night, chickens also crawl out of the creep at night, and at dawn the ones on the creep go back into it;
 - optional Mother Nest: the first burrow is a big one (15x health, 3x waves, wider creep); with the hive queen trigger, killing it brings the queen.
 
 Requires the game `Zero-K v1.14.10.3` and engine `2026.07.04`. All options are described in `ModOptions.lua` (section "Chicken Defense additions").
@@ -25,6 +26,7 @@ zk-chicken-defense.sdd/        the mod as a directory (the engine reads it direc
   LuaUI/Widgets/gui_chili_chicken.lua          chicken panel
   LuaUI/Widgets/gui_chicken_wave_preview.lua   burrow zone, queen marker, ELITE labels
   LuaUI/Widgets/gui_chicken_creep.lua          draws the creep (GLSL shader on a ground mesh) and its minimap overlay
+  LuaUI/Widgets/gui_chicken_daynight.lua       darkens the screen at night
 build.sh                       packs the mod into dist/zk-chicken-defense-<version>.sdz
 sdp_extract.py                 extracts files from a Zero-K rapid package (to compare with the originals)
 ```

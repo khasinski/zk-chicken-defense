@@ -28,6 +28,15 @@ local EDGE_MARGIN = 50		-- the drawn edge never comes inside the disc + this: th
 local BBOX_STEP = 512		-- bounding box is rounded to this, to rebuild the mesh rarely
 local MESH_REFRESH = 20		-- seconds; rebuild anyway (terraform)
 
+-- Creep Growth "night": the creep is a grid of cells ("chicken_creep_grid",
+-- run lengths row by row starting with clean cells). It goes into a texture
+-- (one texel per cell, bilinear) that the same shader reads; the sources then
+-- only carry the burrows for the nest glow.
+local gridMode = false
+local gridTex, gridNX, gridNZ, gridCell
+local gridString
+local gridBox -- {x0, z0, x1, z1} in elmos
+
 local spGetGameRulesParam = Spring.GetGameRulesParam
 local spGetGameFrame = Spring.GetGameFrame
 
@@ -35,7 +44,7 @@ local sources = {}		-- {x, z, r, rate}
 local sourcesAt = 0		-- game seconds when sources were read
 local lastString
 
-local shader, locSrc, locCount, locTime
+local shader, locSrc, locCount, locTime, locGridOn, locGridSize, locCellSize, locMargin
 local meshList, meshBox, meshTime = nil, nil, -math.huge
 
 local vertexShader = [[
@@ -50,6 +59,11 @@ local fragmentShader = [[
 uniform float src[]] .. (MAX_SOURCES*4) .. [[];
 uniform int count;
 uniform float time;
+uniform float gridOn;
+uniform vec2 gridSize;
+uniform float cellSize;
+uniform float margin;
+uniform sampler2D creepTex;
 varying vec3 worldPos;
 
 float hash(vec2 p) {
@@ -87,9 +101,14 @@ void main() {
 			nest = max(nest, exp(-d/140.0));
 		}
 	}
+	if (gridOn > 0.5) {
+		// 0.25 = corner of a lone creep cell: the whole cell looks covered
+		float g = texture2D(creepTex, p/gridSize).a;
+		field = max(field, (g - 0.25)*cellSize*2.0);
+	}
 	// ragged, slowly crawling edge
 	float edgeN = clamp(fbm(p*0.0045 + vec2(time*0.01, 0.0))*1.6 - 0.3, 0.0, 1.0);
-	float f = field + ]] .. ("%.1f"):format(EDGE_MARGIN) .. [[ + edgeN*]] .. ("%.1f"):format(EDGE_NOISE - EDGE_MARGIN) .. [[ + (fbm(p*0.03) - 0.5)*24.0;
+	float f = field + margin + edgeN*]] .. ("%.1f"):format(EDGE_NOISE - EDGE_MARGIN) .. [[*(1.0 - 0.6*gridOn) + (fbm(p*0.03) - 0.5)*24.0;
 	if (f < -8.0) discard;
 
 	float inside = smoothstep(-8.0, 24.0, f);
@@ -139,6 +158,65 @@ local function ReadSources()
 	end
 end
 
+local function UpdateGridTexture()
+	local s = spGetGameRulesParam("chicken_creep_grid")
+	if type(s) ~= "string" or s == gridString then
+		return
+	end
+	gridString = s
+	if not gridTex then
+		gridTex = gl.CreateTexture(gridNX, gridNZ, {
+			min_filter = GL.LINEAR, mag_filter = GL.LINEAR,
+			wrap_s = GL.CLAMP_TO_EDGE, wrap_t = GL.CLAMP_TO_EDGE,
+			fbo = true,
+		})
+		if not gridTex then
+			return
+		end
+	end
+	local rects = {}
+	local i, on = 0, false
+	local x0, z0, x1, z1
+	for len in s:gmatch("%d+") do
+		len = tonumber(len)
+		if on and len > 0 then
+			-- split the run into rows
+			local a, b = i, i + len - 1
+			while a <= b do
+				local row = math.floor(a/gridNX)
+				local rowEnd = math.min(b, row*gridNX + gridNX - 1)
+				local cx0, cx1 = a - row*gridNX, rowEnd - row*gridNX + 1
+				rects[#rects + 1] = {cx0, row, cx1, row + 1}
+				x0 = math.min(x0 or math.huge, cx0)
+				x1 = math.max(x1 or -math.huge, cx1)
+				z0 = math.min(z0 or math.huge, row)
+				z1 = math.max(z1 or -math.huge, row + 1)
+				a = rowEnd + 1
+			end
+		end
+		i = i + len
+		on = not on
+	end
+	gridBox = x0 and {x0*gridCell, z0*gridCell, x1*gridCell, z1*gridCell} or nil
+	gl.RenderToTexture(gridTex, function()
+		gl.Clear(GL.COLOR_BUFFER_BIT, 0, 0, 0, 0)
+		gl.Blending(false)
+		gl.Color(1, 1, 1, 1)
+		gl.BeginEnd(GL.QUADS, function()
+			for k = 1, #rects do
+				local r = rects[k]
+				local ax, az = r[1]/gridNX*2 - 1, r[2]/gridNZ*2 - 1
+				local bx, bz = r[3]/gridNX*2 - 1, r[4]/gridNZ*2 - 1
+				gl.Vertex(ax, az, 0)
+				gl.Vertex(bx, az, 0)
+				gl.Vertex(bx, bz, 0)
+				gl.Vertex(ax, bz, 0)
+			end
+		end)
+		gl.Blending(true)
+	end)
+end
+
 local maxRadius = 700
 local function CurrentRadius(s, now)
 	local r = s[3] + s[4]*math.min(now - sourcesAt, 1.5)
@@ -147,6 +225,10 @@ end
 
 local function NeededBox()
 	local x0, z0, x1, z1
+	if gridMode and gridBox then
+		local m = EDGE_NOISE + 64
+		x0, z0, x1, z1 = gridBox[1] - m, gridBox[2] - m, gridBox[3] + m, gridBox[4] + m
+	end
 	for i = 1, #sources do
 		local s = sources[i]
 		local r = math.max(s[3], 0) + EDGE_NOISE + 60
@@ -196,6 +278,7 @@ function widget:Initialize()
 		return
 	end
 	maxRadius = tonumber(Spring.GetModOptions().chicken_creepradius) or 700
+	gridMode = Spring.GetModOptions().chicken_creepgrowth == "night"
 	local mother = Spring.GetModOptions().chicken_mothernest and Spring.Utilities.tobool(Spring.GetModOptions().chicken_mothernest)
 	if Spring.GetModOptions().chicken_creepgrowth == "metal" then
 		maxRadius = 2*maxRadius -- the creep may spread further while it has no metal to take
@@ -203,8 +286,12 @@ function widget:Initialize()
 		maxRadius = 1.5*maxRadius -- the Mother Nest spreads further
 	end
 	if gl.CreateShader then
-		shader = gl.CreateShader({vertex = vertexShader, fragment = fragmentShader})
+		shader = gl.CreateShader({vertex = vertexShader, fragment = fragmentShader, uniformInt = {creepTex = 0}})
 		if shader then
+			locGridOn = gl.GetUniformLocation(shader, "gridOn")
+			locGridSize = gl.GetUniformLocation(shader, "gridSize")
+			locCellSize = gl.GetUniformLocation(shader, "cellSize")
+			locMargin = gl.GetUniformLocation(shader, "margin")
 			locSrc = gl.GetUniformLocation(shader, "src")
 			locCount = gl.GetUniformLocation(shader, "count")
 			locTime = gl.GetUniformLocation(shader, "time")
@@ -218,6 +305,9 @@ function widget:Shutdown()
 	if meshList then
 		gl.DeleteList(meshList)
 	end
+	if gridTex then
+		gl.DeleteTexture(gridTex)
+	end
 	if shader then
 		gl.DeleteShader(shader)
 	end
@@ -226,11 +316,20 @@ end
 function widget:GameFrame(n)
 	if n % 15 == 0 then
 		ReadSources()
+		if gridMode and not gridNX then
+			gridNX = spGetGameRulesParam("chicken_creep_nx")
+			gridNZ = spGetGameRulesParam("chicken_creep_nz")
+			gridCell = spGetGameRulesParam("chicken_creep_cell")
+		end
 	end
 end
 
 function widget:DrawWorldPreUnit()
-	if not shader or not sources[1] then
+	if gridMode and shader and gridNX then
+		UpdateGridTexture()
+	end
+	local hasGrid = gridMode and gridTex and gridBox
+	if not shader or not (sources[1] or hasGrid) then
 		return
 	end
 	local mode = Spring.GetMapDrawMode()
@@ -255,11 +354,20 @@ function widget:DrawWorldPreUnit()
 			count = count + 1
 		end
 	end
-	if count == 0 then
+	if count == 0 and not hasGrid then
 		return
 	end
 	gl.UseShader(shader)
-	gl.UniformArray(locSrc, 2, arr)
+	gl.Uniform(locGridOn, hasGrid and 1 or 0)
+	gl.Uniform(locMargin, hasGrid and 10 or EDGE_MARGIN)
+	if hasGrid then
+		gl.Uniform(locGridSize, gridNX*gridCell, gridNZ*gridCell)
+		gl.Uniform(locCellSize, gridCell)
+		gl.Texture(0, gridTex)
+	end
+	if count > 0 then
+		gl.UniformArray(locSrc, 2, arr)
+	end
 	gl.UniformInt(locCount, count)
 	gl.Uniform(locTime, Spring.GetGameSeconds() + (Spring.GetFrameTimeOffset() or 0)/30)
 	gl.DepthTest(true)
@@ -270,6 +378,9 @@ function widget:DrawWorldPreUnit()
 	gl.PolygonOffset(false)
 	gl.DepthMask(true)
 	gl.UseShader(0)
+	if hasGrid then
+		gl.Texture(0, false)
+	end
 end
 
 local function Disc(x, z, r)
@@ -284,6 +395,20 @@ local function Disc(x, z, r)
 end
 
 function widget:DrawInMiniMap(sx, sy)
+	if gridMode then
+		if gridTex and gridBox then
+			gl.PushMatrix()
+			gl.Translate(0, sy, 0)
+			gl.Scale(sx/Game.mapSizeX, -sy/Game.mapSizeZ, 1)
+			gl.Color(0.55, 0.12, 0.42, 0.55)
+			gl.Texture(gridTex)
+			gl.TexRect(0, 0, gridNX*gridCell, gridNZ*gridCell, 0, 0, 1, 1)
+			gl.Texture(false)
+			gl.Color(1, 1, 1, 1)
+			gl.PopMatrix()
+		end
+		return
+	end
 	if not sources[1] then
 		return
 	end
