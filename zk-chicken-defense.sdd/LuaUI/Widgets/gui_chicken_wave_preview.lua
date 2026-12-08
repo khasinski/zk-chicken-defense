@@ -114,7 +114,11 @@ local function UpdateVisibleElites()
 	local units = spGetVisibleUnits(-1, nil, false)
 	for i = 1, #units do
 		local unitID = units[i]
-		if spGetUnitRulesParam(unitID, "chicken_elite") == 1 then
+		if spGetUnitRulesParam(unitID, "chicken_mothernest") == 1 then
+			n = n + 1
+			visibleElites[n] = unitID
+			visibleLabels[n] = "MOTHER NEST"
+		elseif spGetUnitRulesParam(unitID, "chicken_elite") == 1 then
 			n = n + 1
 			visibleElites[n] = unitID
 			visibleLabels[n] = "ELITE"
@@ -157,6 +161,8 @@ function widget:DrawWorld()
 			gl.Billboard()
 			if visibleLabels[i] == "BUILDER" then
 				eliteFont:SetTextColor(1, 0.85, 0.2, 1)
+			elseif visibleLabels[i] == "MOTHER NEST" then
+				eliteFont:SetTextColor(0.95, 0.35, 0.85, 1)
 			else
 				eliteFont:SetTextColor(1, 0.2, 0.15, 1)
 			end

@@ -1130,6 +1130,14 @@ local options = {
     def    = false,
   },
   {
+    key    = 'chicken_mothernest',
+    name   = 'Mother Nest',
+    desc   = 'The first burrow is a Mother Nest: 15x health, 3x bigger waves, 1.5x creep radius, labelled MOTHER NEST. With Queen Trigger "Hive destroyed" or "Whichever first" the queen comes when the Mother Nest dies (not the last burrow), and the hive stops growing.',
+    type   = 'bool',
+    section= 'chicken',
+    def    = false,
+  },
+  {
     key    = 'chicken_burrowrate',
     name   = 'Burrow Spawn Interval Multiplier',
     desc   = 'New burrows (or burrow builders) appear this many times less often. 1 = vanilla, 2 = half as often. Burrows on Metal is already 2x slower on top of this.',
@@ -1257,6 +1265,7 @@ local options = {
       { key = 'time',   name = "Timer",           desc = 'She comes when Hive Anger reaches 100% (vanilla).' },
       { key = 'hive',   name = "Hive destroyed",  desc = 'She comes 60 s after you destroy the last burrow (and every builder), no matter the time, but not before Queen Earliest Time. Before that the hive grows back.' },
       { key = 'either', name = "Whichever first", desc = 'Timer, or the hive destroyed after Queen Earliest Time, whichever comes first.' },
+      -- with Mother Nest on, "the hive destroyed" means the Mother Nest destroyed
     },
   },
   {

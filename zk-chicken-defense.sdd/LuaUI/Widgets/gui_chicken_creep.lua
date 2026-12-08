@@ -193,8 +193,11 @@ function widget:Initialize()
 		return
 	end
 	maxRadius = tonumber(Spring.GetModOptions().chicken_creepradius) or 700
+	local mother = Spring.GetModOptions().chicken_mothernest and Spring.Utilities.tobool(Spring.GetModOptions().chicken_mothernest)
 	if Spring.GetModOptions().chicken_creepgrowth == "metal" then
 		maxRadius = 2*maxRadius -- the creep may spread further while it has no metal to take
+	elseif mother then
+		maxRadius = 1.5*maxRadius -- the Mother Nest spreads further
 	end
 	if gl.CreateShader then
 		shader = gl.CreateShader({vertex = vertexShader, fragment = fragmentShader})

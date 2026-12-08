@@ -453,6 +453,12 @@ creepChickenSpeed = 1.25	-- chicken move speed multiplier on creep
 -- The creep spread speed takes over the role of the burrow spawn rate: it is
 -- scaled by difficulty and player count like burrowSpawnRate was.
 creepGrowth = modoptions.chicken_creepgrowth or "timer"
+-- Mother Nest: the first burrow is a big one; with the hive queen trigger
+-- killing it (not the last burrow) brings the queen
+motherNest = modoptions.chicken_mothernest ~= nil and Spring.Utilities.tobool(modoptions.chicken_mothernest)
+motherNestHealthMult = 15
+motherNestWaveMult = 3
+motherNestCreepMult = 1.5
 creepMetalBuildTime = 45	-- seconds for a burrow to grow on a covered metal spot
 creepMetalPlayerDist = 400	-- no burrow starts while player units are this close to the spot
 creepMetalSpotDist = 120	-- a spot with a burrow (or a growing one) this close is taken

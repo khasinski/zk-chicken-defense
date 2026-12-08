@@ -282,9 +282,10 @@ local function UpdateAnger()
 	local trigger = Spring.GetGameRulesParam("chicken_queen_trigger")
 	local minTime = Spring.GetGameRulesParam("chicken_queen_mintime") or 0
 	local planned = type(queenType) == "string" and queenType ~= ""
+	local hiveName = Spring.GetModOptions().chicken_mothernest and Spring.Utilities.tobool(Spring.GetModOptions().chicken_mothernest) and "Mother Nest" or "hive"
 	local angerString
 	if trigger == "hive" and not planned and not endlessMode then
-		angerString = "Queen : destroy the hive"
+		angerString = "Queen : destroy the " .. hiveName
 		if curTime < minTime then
 			angerString = angerString .. " (from " .. FormatTime(minTime) .. ")"
 		end
@@ -293,7 +294,7 @@ local function UpdateAnger()
 		angerString = "Hive Anger : ".. GetColor( math.min(angerPercent, 100) )..math.floor(angerPercent).."% \008"
 		if (angerPercent < 100) and (not endlessMode) then angerString = angerString .. "("..FormatTime(gameInfo.queenTime - curTime) .. " left)" end
 		if trigger == "either" and not planned and not endlessMode then
-			angerString = angerString .. " or destroy the hive" .. ((curTime < minTime) and (" (from " .. FormatTime(minTime) .. ")") or "")
+			angerString = angerString .. " or destroy the " .. hiveName .. ((curTime < minTime) and (" (from " .. FormatTime(minTime) .. ")") or "")
 		end
 	end
 	if type(queenType) == "string" and queenType ~= "" then

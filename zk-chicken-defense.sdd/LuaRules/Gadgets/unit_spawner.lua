@@ -140,6 +140,8 @@ local data = {
 	creepSources = {},	-- list of {x, z, r, burrowID}; burrowID nil once the burrow is dead
 	creepCount = {},	-- grid cell index -> number of sources covering it
 	onCreep = {},		-- chicken unitID -> true while it has the creep speed bonus
+	motherNestID = nil,	-- Mother Nest unitID while alive
+	motherNestDead = false,
 	growingBurrows = {},	-- Creep Growth "metal": nanoframe unitID -> {x, z, progress}
 }
 
@@ -1084,7 +1086,8 @@ local function AddCreepSource(burrowID)
 	if not x then
 		return
 	end
-	local src = {x = math.floor(x), z = math.floor(z), r = 0, burrowID = burrowID}
+	local maxR = (burrowID == data.motherNestID) and creepMaxRadius*motherNestCreepMult or creepMaxRadius
+	local src = {x = math.floor(x), z = math.floor(z), r = 0, burrowID = burrowID, maxR = maxR}
 	data.creepSources[#data.creepSources + 1] = src
 	ApplyCreepRadius(src, 0, creepStartRadius)
 	src.r = creepStartRadius
@@ -1094,7 +1097,8 @@ local function PublishCreep()
 	local parts = {}
 	for i = 1, #data.creepSources do
 		local src = data.creepSources[i]
-		local cap = data.creepStalled and 2*creepMaxRadius or creepMaxRadius
+		local srcMax = src.maxR or creepMaxRadius
+		local cap = data.creepStalled and math.max(2*creepMaxRadius, srcMax) or srcMax
 		local rate = src.burrowID and ((src.r < cap) and creepGrowRate or 0) or -creepRecedeRate
 		parts[i] = ("%d,%d,%d,%g"):format(src.x, src.z, src.r, rate)
 	end
@@ -1214,8 +1218,9 @@ local function UpdateCreep()
 		end
 		local newR
 		if src.burrowID then
-			local cap = data.creepStalled and 2*creepMaxRadius or creepMaxRadius
-			newR = math.max(math.min(src.r, 2*creepMaxRadius), math.min(cap, src.r + creepGrowRate))
+			local srcMax = src.maxR or creepMaxRadius
+			local cap = data.creepStalled and math.max(2*creepMaxRadius, srcMax) or srcMax
+			newR = math.max(math.min(src.r, math.max(2*creepMaxRadius, srcMax)), math.min(cap, src.r + creepGrowRate))
 		else
 			newR = math.max(0, src.r - creepRecedeRate)
 		end
@@ -2288,8 +2293,9 @@ local function Wave()
  
 	
 	for burrowID in pairs(data.burrows) do
-		SpawnChicken(burrowID, chicken1Number, chicken1Name, elite, armyHealthMult)
-		SpawnChicken(burrowID, chicken2Number, chicken2Name, elite, armyHealthMult)
+		local mult = (burrowID == data.motherNestID) and motherNestWaveMult or 1
+		SpawnChicken(burrowID, chicken1Number*mult, chicken1Name, elite, armyHealthMult)
+		SpawnChicken(burrowID, chicken2Number*mult, chicken2Name, elite, armyHealthMult)
 		
 		if spawnDef and not data.endgame then SpawnTurret(burrowID, turret) end
 		SpawnSupport(burrowID, support)
@@ -2382,6 +2388,17 @@ end
 --
 
 RegisterBurrow = function(unitID)
+	if motherNest and not data.burrowsEver then
+		data.motherNestID = unitID
+		local _, maxHealth = Spring.GetUnitHealth(unitID)
+		if maxHealth then
+			Spring.SetUnitMaxHealth(unitID, maxHealth*motherNestHealthMult)
+			spSetUnitHealth(unitID, maxHealth*motherNestHealthMult)
+		end
+		Spring.SetUnitRulesParam(unitID, "chicken_mothernest", 1, {inlos = true})
+		Spring.SetGameRulesParam("chicken_mothernest", unitID)
+		echo("Chicken Defense: the Mother Nest has appeared")
+	end
 	data.burrows[unitID] = {targetID = unitID, targetDistance = 100000}
 	UpdateBurrowTarget(unitID, nil)
 	data.burrowsEver = true
@@ -2475,7 +2492,13 @@ function gadget:GameFrame(n)
 		local t = spGetGameSeconds()
 
 		-- Chicken Defense: queen trigger "hive"/"either": the hive is gone
-		if queenTrigger ~= "time" and data.burrowsEver and burrowCount == 0 and not next(data.builders) and not next(data.growingBurrows)
+		local hiveGone
+		if motherNest then
+			hiveGone = data.motherNestDead
+		else
+			hiveGone = data.burrowsEver and burrowCount == 0 and not next(data.builders) and not next(data.growingBurrows)
+		end
+		if queenTrigger ~= "time" and hiveGone
 				and (not data.hiveFallen) and (not data.endgame) and (not endlessMode) and (not pvp) and t >= queenMinTime then
 			data.hiveFallen = true
 			if not data.queenPlan then
@@ -2597,6 +2620,12 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 	data.builders[unitID] = nil
 	data.onCreep[unitID] = nil
 	data.growingBurrows[unitID] = nil
+	if unitID == data.motherNestID then
+		data.motherNestID = nil
+		data.motherNestDead = true
+		Spring.SetGameRulesParam("chicken_mothernest", -1)
+		echo("Chicken Defense: the Mother Nest is destroyed!")
+	end
 	if data.targets[unitID] then
 		data.targets[unitID] = nil
 		for burrow, burrowdata in pairs(data.burrows) do
@@ -2666,7 +2695,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 		if (eggs) then SpawnEggs(spGetUnitPosition(unitID)) end
 		-- Chicken Defense: no free respawn with builders, nor of the last burrow
 		-- when killing the hive brings the queen
-		local hiveTrigger = queenTrigger ~= "time" and count == 0 and spGetGameSeconds() >= queenMinTime
+		local hiveTrigger = queenTrigger ~= "time" and spGetGameSeconds() >= queenMinTime and (count == 0 or data.motherNestDead)
 		if (not burrowBuilders) and (not hiveTrigger) and ((respawnBurrows) or (random() < burrowRespawnChance)) then
 			--echo("Respawning burrow")
 			SpawnBurrow()
