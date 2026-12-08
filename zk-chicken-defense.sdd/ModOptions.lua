@@ -1072,6 +1072,18 @@ local options = {
     step   = 0.05,
   },
   {
+    key    = 'chicken_creepgrowth',
+    name   = 'Creep Growth',
+    desc   = 'Burrow Zone "Creep": how new burrows appear.',
+    type   = 'list',
+    section= 'chickensettings',
+    def    = 'timer',
+    items  = {
+      { key = 'timer', name = "Timer", desc = 'A new burrow appears on the creep every so often (burrow spawn rate), like in the other zone modes.' },
+      { key = 'metal', name = "Metal Spots", desc = 'No burrow timer. Every free metal spot the creep covers starts growing a burrow (45 s, it can be killed while growing; not while your units stand within 400 elmos). The creep spreads faster on harder difficulties and with more players, and Burrow Spawn Rate slows it down.' },
+    },
+  },
+  {
     key    = 'chicken_creepradius',
     name   = 'Creep Radius',
     desc   = 'Burrow Zone "Creep": how far the creep spreads around each burrow, in elmos.',

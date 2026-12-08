@@ -140,6 +140,7 @@ local data = {
 	creepSources = {},	-- list of {x, z, r, burrowID}; burrowID nil once the burrow is dead
 	creepCount = {},	-- grid cell index -> number of sources covering it
 	onCreep = {},		-- chicken unitID -> true while it has the creep speed bonus
+	growingBurrows = {},	-- Creep Growth "metal": nanoframe unitID -> {x, z, progress}
 }
 
 _G.data = data
@@ -290,6 +291,14 @@ defensePerWave	= defensePerWave*playerCount
 echo("Chicken configured for "..playerCount.." players")
 
 burrowSpawnRate = burrowSpawnRate/(malus*0.8 + 0.2)/SetCount(computerTeams)
+-- Creep Growth "metal": the creep speed replaces the burrow spawn rate
+-- (45 s = Normal difficulty with one player = speed 1)
+local creepMetalMode = (burrowZone == "creep") and creepGrowth == "metal"
+if creepMetalMode then
+	local aggression = math.max(0.3, math.min(3, 45/burrowSpawnRate/burrowRateMult))
+	creepGrowRate = creepGrowRate*aggression
+	echo(("Chicken Defense: creep grows %.1f elmos/s (aggression %.2f)"):format(creepGrowRate, aggression))
+end
 gracePeriod = math.max(gracePeriod - gracePenalty*(playerCount - 1), gracePeriodMin)
 --humanAggroDecay = humanAggroDecay/playerCount
 
@@ -1085,7 +1094,8 @@ local function PublishCreep()
 	local parts = {}
 	for i = 1, #data.creepSources do
 		local src = data.creepSources[i]
-		local rate = src.burrowID and ((src.r < creepMaxRadius) and creepGrowRate or 0) or -creepRecedeRate
+		local cap = data.creepStalled and 2*creepMaxRadius or creepMaxRadius
+		local rate = src.burrowID and ((src.r < cap) and creepGrowRate or 0) or -creepRecedeRate
 		parts[i] = ("%d,%d,%d,%g"):format(src.x, src.z, src.r, rate)
 	end
 	Spring.SetGameRulesParam("chicken_creep", table.concat(parts, ";"))
@@ -1104,6 +1114,95 @@ local function UpdateCreepSpeed(unitID, onCreep)
 	end
 end
 
+-- Creep Growth "metal": burrows grow on the metal spots covered by creep
+local creatingGrowingBurrow = false
+local function GrowingBurrowCount()
+	return SetCount(data.growingBurrows)
+end
+
+local function SpotTaken(x, z)
+	local d2 = creepMetalSpotDist*creepMetalSpotDist
+	for _, list in ipairs({data.burrows, data.growingBurrows}) do
+		for unitID in pairs(list) do
+			local bx, _, bz = spGetUnitPosition(unitID)
+			if bx and (bx - x)^2 + (bz - z)^2 < d2 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function StartGrowingBurrows()
+	local spots = GG.metalSpots
+	if not spots or data.victory or data.endgame or data.hiveFallen or Spring.IsGameOver() then
+		return
+	end
+	if SetCount(data.burrows) + GrowingBurrowCount() >= maxBurrows then
+		return
+	end
+	local mexDefID = UnitDefNames.staticmex and UnitDefNames.staticmex.id
+	-- no free metal under the creep and nothing growing: the creep keeps
+	-- spreading past its radius (up to twice) until it reaches some
+	data.creepStalled = not next(data.growingBurrows)
+	for i = 1, #spots do
+		local x, z = spots[i].x, spots[i].z
+		if CreepAt(x, z) and not SpotTaken(x, z) then
+			local y = Spring.GetGroundHeight(x, z)
+			-- TestBuildOrder fails on a spot with an extractor
+			if (not mexDefID or Spring.TestBuildOrder(mexDefID, x, y, z, 1) == 2) and not (lava and y <= 0) then
+				local free = true
+				local near = spGetUnitsInCylinder(x, z, creepMetalPlayerDist)
+				for j = 1, #near do
+					if spGetUnitTeam(near[j]) ~= chickenTeamID then
+						free = false
+						break
+					end
+				end
+				data.creepStalled = false
+				if free then
+					creatingGrowingBurrow = true
+					local unitID = spCreateUnit(burrowName, x, y, z, "n", chickenTeamID, true)
+					creatingGrowingBurrow = false
+					if unitID then
+						data.growingBurrows[unitID] = {x = x, z = z, progress = 0}
+						spSetUnitHealth(unitID, {build = 0.01})
+						Spring.SpawnCEG("dirt", x, y, z)
+					end
+					return -- one per second
+				end
+			end
+		end
+	end
+end
+
+local RegisterBurrow -- defined with the call-ins
+
+local function UpdateGrowingBurrows()
+	local step = 1/creepMetalBuildTime
+	for unitID, g in pairs(data.growingBurrows) do
+		if not Spring.ValidUnitID(unitID) or Spring.GetUnitIsDead(unitID) then
+			data.growingBurrows[unitID] = nil
+		else
+			g.progress = math.min(1, g.progress + step)
+			local _, maxHealth = Spring.GetUnitHealth(unitID)
+			if g.progress >= 1 then
+				data.growingBurrows[unitID] = nil
+				spSetUnitHealth(unitID, {build = 1})
+				if maxHealth then
+					spSetUnitHealth(unitID, maxHealth)
+				end
+				RegisterBurrow(unitID)
+				_G.chickenEventArgs = {type="burrowSpawn"}
+				SendToUnsynced("ChickenEvent")
+				_G.chickenEventArgs = nil
+			else
+				spSetUnitHealth(unitID, {build = g.progress})
+			end
+		end
+	end
+end
+
 -- once a second
 local function UpdateCreep()
 	local sources = data.creepSources
@@ -1115,7 +1214,8 @@ local function UpdateCreep()
 		end
 		local newR
 		if src.burrowID then
-			newR = math.min(creepMaxRadius, src.r + creepGrowRate)
+			local cap = data.creepStalled and 2*creepMaxRadius or creepMaxRadius
+			newR = math.max(math.min(src.r, 2*creepMaxRadius), math.min(cap, src.r + creepGrowRate))
 		else
 			newR = math.max(0, src.r - creepRecedeRate)
 		end
@@ -1465,6 +1565,25 @@ end
 -- Where the next burrow goes. skip = true: no burrow now (no free metal spot).
 local function FindNewBurrowSpot(fromID)
 	local z = GetZone()
+	if z and z.mode == "creep" and creepMetalMode and GG.metalSpots then
+		-- Creep Growth "metal": the timer only seeds a nest; put it on the free
+		-- metal spot closest to the nest, so its creep has metal to spread to
+		local bestX, bestY, bestZ, bestD
+		local spots = GG.metalSpots
+		for i = 1, #spots do
+			local x, zz = spots[i].x, spots[i].z
+			local d = (x - z.x)^2 + (zz - z.z)^2 + random()
+			if (not bestD) or d < bestD then
+				local y = Spring.GetGroundHeight(x, zz)
+				if IsGoodBurrowSpot(x, y, zz, testMex) then
+					bestX, bestY, bestZ, bestD = x, y, zz, d
+				end
+			end
+		end
+		if bestX then
+			return bestX, bestY, bestZ
+		end
+	end
 	if z and z.mode == "creep" then
 		-- burrows only on creep; the first one (or after the creep is gone) at the nest
 		local hasCreep = next(data.creepSources) ~= nil
@@ -2262,22 +2381,29 @@ end
 -- Call-ins
 --
 
+RegisterBurrow = function(unitID)
+	data.burrows[unitID] = {targetID = unitID, targetDistance = 100000}
+	UpdateBurrowTarget(unitID, nil)
+	data.burrowsEver = true
+	if creepMode then
+		AddCreepSource(unitID)
+	end
+end
+
 function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 	local name = UnitDefs[unitDefID].name
 	if ( chickenTeamID == unitTeam ) then
 		if name == burrowName then
-			data.burrows[unitID] = {targetID = unitID, targetDistance = 100000}
-			UpdateBurrowTarget(unitID, nil)
-			data.burrowsEver = true
-			if creepMode then
-				AddCreepSource(unitID)
-			end
 			if burrowMetal then
 				local _, maxHealth = Spring.GetUnitHealth(unitID)
 				if maxHealth then
 					Spring.SetUnitMaxHealth(unitID, maxHealth*metalBurrowHealthMult)
 					spSetUnitHealth(unitID, maxHealth*metalBurrowHealthMult)
 				end
+			end
+			-- a growing burrow (nanoframe) becomes a burrow when it is done
+			if not creatingGrowingBurrow then
+				RegisterBurrow(unitID)
 			end
 		end
 		local n = Spring.GetGameRulesParam(name.."Count") or 0
@@ -2349,7 +2475,7 @@ function gadget:GameFrame(n)
 		local t = spGetGameSeconds()
 
 		-- Chicken Defense: queen trigger "hive"/"either": the hive is gone
-		if queenTrigger ~= "time" and data.burrowsEver and burrowCount == 0 and not next(data.builders)
+		if queenTrigger ~= "time" and data.burrowsEver and burrowCount == 0 and not next(data.builders) and not next(data.growingBurrows)
 				and (not data.hiveFallen) and (not data.endgame) and (not endlessMode) and (not pvp) and t >= queenMinTime then
 			data.hiveFallen = true
 			if not data.queenPlan then
@@ -2365,8 +2491,10 @@ function gadget:GameFrame(n)
 		local timeSinceLastSpawn = t - data.timeOfLastSpawn
 		local burrowSpawnTime = burrowSpawnRate*0.25*(burrowCount+1)*burrowRateMult*(burrowMetal and metalBurrowSpawnMult or 1)
 		local builderCount = burrowBuilders and BuilderCount() or 0
+		-- Creep Growth "metal": the timer only seeds a nest while there is no hive
+		local timerOff = creepMetalMode and (burrowCount > 0 or next(data.growingBurrows) ~= nil)
 		
-		if (burrowSpawnTime < timeSinceLastSpawn and burrowCount + builderCount < maxBurrows) then
+		if (not timerOff) and (burrowSpawnTime < timeSinceLastSpawn and burrowCount + builderCount < maxBurrows) then
 			-- with builders, burrows only appear by themselves while there is none
 			-- (the first nest, or after the hive was wiped out)
 			if burrowBuilders and (burrowCount > 0 or builderCount > 0) then
@@ -2384,6 +2512,10 @@ function gadget:GameFrame(n)
 		end
 		if creepMode then
 			UpdateCreep()
+			if creepMetalMode then
+				UpdateGrowingBurrows()
+				StartGrowingBurrows()
+			end
 		end
 	
 		UpdateArmyValue()
@@ -2464,6 +2596,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 	data.chickenBirths[unitID] = nil
 	data.builders[unitID] = nil
 	data.onCreep[unitID] = nil
+	data.growingBurrows[unitID] = nil
 	if data.targets[unitID] then
 		data.targets[unitID] = nil
 		for burrow, burrowdata in pairs(data.burrows) do

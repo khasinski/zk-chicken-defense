@@ -193,6 +193,9 @@ function widget:Initialize()
 		return
 	end
 	maxRadius = tonumber(Spring.GetModOptions().chicken_creepradius) or 700
+	if Spring.GetModOptions().chicken_creepgrowth == "metal" then
+		maxRadius = 2*maxRadius -- the creep may spread further while it has no metal to take
+	end
 	if gl.CreateShader then
 		shader = gl.CreateShader({vertex = vertexShader, fragment = fragmentShader})
 		if shader then

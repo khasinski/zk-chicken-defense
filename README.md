@@ -7,7 +7,7 @@ A mutator for [Zero-K](https://zero-k.info) that reworks the chicken mode for de
 - optional wave scaling with the value of your army (`chicken_armyscale`), with chickens picked to counter what you build;
 - six queen types (Classic, Brood Mother, Twin Queens, Burrowing Queen, Siege Queen, Sky Queen) that enrage at 66% and 33% health and get health scaled to your army; random, fixed, or adaptive (picked against the weak spot of your army);
 - optional growing hive (burrows spread from one nest towards you), burrows only on free metal spots, builder chickens that carry the hive forward, and a queen that comes when you destroy the hive instead of on a timer;
-- optional creep (Burrow Zone: Creep): a living field that grows around every burrow, new burrows appear only on it, players cannot build on it (extractors included), chickens run faster on it, and it recedes when its burrow dies.
+- optional creep (Burrow Zone: Creep): a living field that grows around every burrow, new burrows appear only on it, players cannot build on it (extractors included), chickens run faster on it, and it recedes when its burrow dies. With Creep Growth "Metal Spots" there is no burrow timer: every free metal spot the creep covers grows a new burrow, and the creep speed (scaled by difficulty and player count) sets the pace.
 
 Requires the game `Zero-K v1.14.10.3` and engine `2026.07.04`. All options are described in `ModOptions.lua` (section "Chicken Defense additions").
 

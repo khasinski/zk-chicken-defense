@@ -448,6 +448,14 @@ creepRecedeRate = 10		-- elmos per second once the burrow is dead
 creepBurrowSpacing = 320	-- new burrows at least this far from other burrows
 creepBlockBuild = modoptions.chicken_creepblock == nil or Spring.Utilities.tobool(modoptions.chicken_creepblock)
 creepChickenSpeed = 1.25	-- chicken move speed multiplier on creep
+-- Creep Growth "metal": no burrow timer; every free metal spot the creep
+-- covers starts growing a burrow (a nanoframe that can be killed until done).
+-- The creep spread speed takes over the role of the burrow spawn rate: it is
+-- scaled by difficulty and player count like burrowSpawnRate was.
+creepGrowth = modoptions.chicken_creepgrowth or "timer"
+creepMetalBuildTime = 45	-- seconds for a burrow to grow on a covered metal spot
+creepMetalPlayerDist = 400	-- no burrow starts while player units are this close to the spot
+creepMetalSpotDist = 120	-- a spot with a burrow (or a growing one) this close is taken
 
 -- Burrow spawn interval multiplier (> 1: burrows appear less often)
 burrowRateMult = tonumber(modoptions.chicken_burrowrate) or 1
