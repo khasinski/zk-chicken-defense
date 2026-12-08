@@ -1571,8 +1571,14 @@ end
 local function FindNewBurrowSpot(fromID)
 	local z = GetZone()
 	if z and z.mode == "creep" and creepMetalMode and GG.metalSpots then
-		-- Creep Growth "metal": the timer only seeds a nest; put it on the free
-		-- metal spot closest to the nest, so its creep has metal to spread to
+		-- Creep Growth "metal": burrows only grow on covered metal; the timer
+		-- only seeds a nest while there is no hive (anything else, e.g. the
+		-- respawn of a killed burrow, does not place a burrow)
+		if next(data.burrows) or next(data.growingBurrows) then
+			return nil, nil, nil, true
+		end
+		-- the seed goes on the free metal spot closest to the nest, so its
+		-- creep has metal to spread to
 		local bestX, bestY, bestZ, bestD
 		local spots = GG.metalSpots
 		for i = 1, #spots do

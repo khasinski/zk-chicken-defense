@@ -22,6 +22,9 @@ end
 
 local MAX_SOURCES = 64
 local EDGE_NOISE = 110		-- elmos the noisy edge may reach past the disc
+local EDGE_MARGIN = 50		-- the drawn edge never comes inside the disc + this: the
+							-- gadget counts 64-elmo cells by their centre, so anything
+							-- it treats as creep must look covered
 local BBOX_STEP = 512		-- bounding box is rounded to this, to rebuild the mesh rarely
 local MESH_REFRESH = 20		-- seconds; rebuild anyway (terraform)
 
@@ -85,8 +88,8 @@ void main() {
 		}
 	}
 	// ragged, slowly crawling edge
-	float edgeN = fbm(p*0.0045 + vec2(time*0.01, 0.0))*2.0 - 1.0;
-	float f = field + edgeN*]] .. ("%.1f"):format(EDGE_NOISE) .. [[ + (fbm(p*0.03) - 0.5)*30.0;
+	float edgeN = clamp(fbm(p*0.0045 + vec2(time*0.01, 0.0))*1.6 - 0.3, 0.0, 1.0);
+	float f = field + ]] .. ("%.1f"):format(EDGE_MARGIN) .. [[ + edgeN*]] .. ("%.1f"):format(EDGE_NOISE - EDGE_MARGIN) .. [[ + (fbm(p*0.03) - 0.5)*24.0;
 	if (f < -8.0) discard;
 
 	float inside = smoothstep(-8.0, 24.0, f);
