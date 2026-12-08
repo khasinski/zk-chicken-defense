@@ -437,6 +437,18 @@ hiveMaxDist = 900			-- ... and no further
 hiveMetalReach = 1400		-- with burrows on metal: how far from the hive a metal spot may be
 hiveMinPlayerDist = 1200	-- the hive does not grow closer than this to any player unit (vanilla: 700)
 
+-- Creep (chicken_burrowzone=creep): every burrow spreads a creep field around
+-- it; new burrows only appear on creep, players cannot build on it and
+-- chickens run faster on it. The field recedes when its burrow dies.
+creepCell = 64				-- elmos per creep grid cell (4x4 building mask tiles)
+creepStartRadius = 160		-- creep radius of a new burrow
+creepMaxRadius = tonumber(modoptions.chicken_creepradius) or 700
+creepGrowRate = 6*(tonumber(modoptions.chicken_creepspeed) or 1)	-- elmos per second
+creepRecedeRate = 10		-- elmos per second once the burrow is dead
+creepBurrowSpacing = 320	-- new burrows at least this far from other burrows
+creepBlockBuild = modoptions.chicken_creepblock == nil or Spring.Utilities.tobool(modoptions.chicken_creepblock)
+creepChickenSpeed = 1.25	-- chicken move speed multiplier on creep
+
 -- Burrow spawn interval multiplier (> 1: burrows appear less often)
 burrowRateMult = tonumber(modoptions.chicken_burrowrate) or 1
 

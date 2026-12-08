@@ -135,6 +135,11 @@ local data = {
 	builders = {},		-- builder unitID -> {x, y, z, deadline}
 	burrowsEver = false,	-- a burrow has existed (the hive trigger needs a hive first)
 	hiveFallen = false,	-- the hive is destroyed and the queen is coming
+
+	-- Chicken Defense: creep field (burrowZone "creep")
+	creepSources = {},	-- list of {x, z, r, burrowID}; burrowID nil once the burrow is dead
+	creepCount = {},	-- grid cell index -> number of sources covering it
+	onCreep = {},		-- chicken unitID -> true while it has the creep speed bonus
 }
 
 _G.data = data
@@ -906,10 +911,10 @@ local function GetZone()
 	if burrowZone == "box" then
 		zone = GetLobbyStartRect()
 	end
-	if burrowZone == "hive" then
+	if burrowZone == "hive" or burrowZone == "creep" then
 		local far = ComputeFarZone()
 		if far then
-			zone = {mode = "hive", x = far.x, z = far.z, r = hiveSeedRadius}
+			zone = {mode = burrowZone, x = far.x, z = far.z, r = hiveSeedRadius}
 		else
 			return nil -- no start positions yet: try again later
 		end
@@ -929,7 +934,7 @@ local function GetZone()
 			Spring.SetGameRulesParam("chicken_zone_x", (zone.x1 + zone.x2)/2)
 			Spring.SetGameRulesParam("chicken_zone_z", (zone.z1 + zone.z2)/2)
 			echo(("Chicken Defense: burrows in the lobby start box %d,%d - %d,%d"):format(zone.x1, zone.z1, zone.x2, zone.z2))
-		elseif zone.mode == "far" or zone.mode == "hive" then
+		elseif zone.mode == "far" or zone.mode == "hive" or zone.mode == "creep" then
 			Spring.SetGameRulesParam("chicken_zone_x", zone.x)
 			Spring.SetGameRulesParam("chicken_zone_z", zone.z)
 			Spring.SetGameRulesParam("chicken_zone_r", zone.r)
@@ -944,7 +949,7 @@ local function GetZone()
 end
 
 local function RandomPointInZone(z)
-	if z.mode == "far" or z.mode == "hive" then
+	if z.mode == "far" or z.mode == "hive" or z.mode == "creep" then
 		local x = random(math.max(spawnSquare, math.floor(z.x - z.r)), math.min(Game.mapSizeX - spawnSquare, math.ceil(z.x + z.r)))
 		local zz = random(math.max(spawnSquare, math.floor(z.z - z.r)), math.min(Game.mapSizeZ - spawnSquare, math.ceil(z.z + z.r)))
 		local dx, dz = x - z.x, zz - z.z
@@ -969,8 +974,176 @@ local function RandomPointInZone(z)
 	return x, zz
 end
 
+--------------------------------------------------------------------------------
+-- Chicken Defense: creep field. Every burrow is a source whose radius grows to
+-- creepMaxRadius and shrinks to 0 after the burrow dies. A grid cell is creep
+-- while any source covers its centre. Creep cells block building through the
+-- engine building mask (and extractors through AllowCommand).
+
+local creepMode = (burrowZone == "creep")
+local CREEP_NX = math.ceil(Game.mapSizeX/creepCell)
+local CREEP_NZ = math.ceil(Game.mapSizeZ/creepCell)
+local MASK_TILE = 2*Game.squareSize	-- 16 elmos
+local TILES_PER_CELL = creepCell/MASK_TILE
+local metalTiles -- tile key -> true for tiles Zero-K gave mask 2 (around metal spots)
+
+local function CreepCellIndex(x, z)
+	local cx = math.floor(x/creepCell)
+	local cz = math.floor(z/creepCell)
+	if cx < 0 or cz < 0 or cx >= CREEP_NX or cz >= CREEP_NZ then
+		return nil
+	end
+	return cx + cz*CREEP_NX
+end
+
+local function CreepAt(x, z)
+	local i = CreepCellIndex(x, z)
+	return i and (data.creepCount[i] or 0) > 0 or false
+end
+GG.Chicken.CreepAt = CreepAt
+
+local function SetCellMask(i, creep)
+	if not creepBlockBuild then
+		return
+	end
+	if not metalTiles then
+		-- same tiles as mex_placement.lua marks with mask 2
+		metalTiles = {}
+		local spots = GG.metalSpots or {}
+		for k = 1, #spots do
+			local tx, tz = math.floor(spots[k].x/MASK_TILE), math.floor(spots[k].z/MASK_TILE)
+			for dx = -1, 1 do
+				for dz = -1, 1 do
+					metalTiles[(tx + dx) .. "," .. (tz + dz)] = true
+				end
+			end
+		end
+	end
+	local cx, cz = i % CREEP_NX, math.floor(i/CREEP_NX)
+	local maxTX, maxTZ = Game.mapSizeX/MASK_TILE - 1, Game.mapSizeZ/MASK_TILE - 1
+	for dx = 0, TILES_PER_CELL - 1 do
+		for dz = 0, TILES_PER_CELL - 1 do
+			local tx, tz = cx*TILES_PER_CELL + dx, cz*TILES_PER_CELL + dz
+			if tx <= maxTX and tz <= maxTZ then
+				local mask = 0
+				if not creep then
+					mask = metalTiles[tx .. "," .. tz] and 2 or 1
+				end
+				Spring.SetSquareBuildingMask(tx, tz, mask)
+			end
+		end
+	end
+end
+
+-- cells whose centre lies between the old and the new radius change by +-1
+local function ApplyCreepRadius(src, oldR, newR)
+	if oldR == newR then
+		return
+	end
+	local outer = math.max(oldR, newR)
+	local cx0 = math.max(0, math.floor((src.x - outer)/creepCell))
+	local cx1 = math.min(CREEP_NX - 1, math.floor((src.x + outer)/creepCell))
+	local cz0 = math.max(0, math.floor((src.z - outer)/creepCell))
+	local cz1 = math.min(CREEP_NZ - 1, math.floor((src.z + outer)/creepCell))
+	local oldSq, newSq = oldR*oldR, newR*newR
+	local counts = data.creepCount
+	for cx = cx0, cx1 do
+		local dx = (cx + 0.5)*creepCell - src.x
+		for cz = cz0, cz1 do
+			local dz = (cz + 0.5)*creepCell - src.z
+			local d = dx*dx + dz*dz
+			local wasIn, isIn = d <= oldSq, d <= newSq
+			if wasIn ~= isIn then
+				local i = cx + cz*CREEP_NX
+				local c = (counts[i] or 0) + (isIn and 1 or -1)
+				if c <= 0 then
+					counts[i] = nil
+					SetCellMask(i, false)
+				else
+					if c == 1 and isIn then
+						SetCellMask(i, true)
+					end
+					counts[i] = c
+				end
+			end
+		end
+	end
+end
+
+local function AddCreepSource(burrowID)
+	local x, _, z = spGetUnitPosition(burrowID)
+	if not x then
+		return
+	end
+	local src = {x = math.floor(x), z = math.floor(z), r = 0, burrowID = burrowID}
+	data.creepSources[#data.creepSources + 1] = src
+	ApplyCreepRadius(src, 0, creepStartRadius)
+	src.r = creepStartRadius
+end
+
+local function PublishCreep()
+	local parts = {}
+	for i = 1, #data.creepSources do
+		local src = data.creepSources[i]
+		local rate = src.burrowID and ((src.r < creepMaxRadius) and creepGrowRate or 0) or -creepRecedeRate
+		parts[i] = ("%d,%d,%d,%g"):format(src.x, src.z, src.r, rate)
+	end
+	Spring.SetGameRulesParam("chicken_creep", table.concat(parts, ";"))
+end
+
+local function UpdateCreepSpeed(unitID, onCreep)
+	if not GG.Attributes then
+		return
+	end
+	if onCreep and not data.onCreep[unitID] then
+		data.onCreep[unitID] = true
+		GG.Attributes.AddEffect(unitID, "chicken_creep", {move = creepChickenSpeed})
+	elseif data.onCreep[unitID] and not onCreep then
+		data.onCreep[unitID] = nil
+		GG.Attributes.RemoveEffect(unitID, "chicken_creep")
+	end
+end
+
+-- once a second
+local function UpdateCreep()
+	local sources = data.creepSources
+	local keep = {}
+	for i = 1, #sources do
+		local src = sources[i]
+		if src.burrowID and not data.burrows[src.burrowID] then
+			src.burrowID = nil
+		end
+		local newR
+		if src.burrowID then
+			newR = math.min(creepMaxRadius, src.r + creepGrowRate)
+		else
+			newR = math.max(0, src.r - creepRecedeRate)
+		end
+		ApplyCreepRadius(src, src.r, newR)
+		src.r = newR
+		if newR > 0 or src.burrowID then
+			keep[#keep + 1] = src
+		end
+	end
+	data.creepSources = keep
+	PublishCreep()
+	-- chickens are faster on creep
+	local units = spGetTeamUnits(chickenTeamID)
+	for i = 1, #units do
+		local unitID = units[i]
+		local x, _, z = spGetUnitPosition(unitID)
+		if x then
+			UpdateCreepSpeed(unitID, CreepAt(x, z) and not data.queens[unitID])
+		end
+	end
+end
+
 -- testDefID: metal spots only accept extractors, so they are tested with one
 local function IsGoodBurrowSpot(x, y, z, testDefID)
+	if creepMode and not testDefID and CreepAt(x, z) then
+		-- creep tiles block normal buildings; an extractor ignores the mask
+		testDefID = UnitDefNames.staticmex and UnitDefNames.staticmex.id
+	end
 	if Spring.TestBuildOrder(testDefID or testBuilding, x, y, z, 1) ~= 2 then
 		return false
 	end
@@ -978,7 +1151,7 @@ local function IsGoodBurrowSpot(x, y, z, testDefID)
 		return false
 	end
 	-- the hive keeps more room around the players than vanilla placement
-	local r = (zone and zone.mode == "hive") and hiveMinPlayerDist or minBaseDistance
+	local r = (zone and (zone.mode == "hive" or zone.mode == "creep")) and hiveMinPlayerDist or minBaseDistance
 	local proximity = spGetUnitsInCylinder(x, z, r)
 	for j = 1, #proximity do
 		if spGetUnitTeam(proximity[j]) ~= chickenTeamID then
@@ -1026,7 +1199,7 @@ local zoneFallbackWarned = false
 -- placement). Covers zones in water/cliffs and players blocking the zone.
 local function FindBurrowSpotNearZone(z)
 	local x, y, zz = FindZoneBurrowSpot(z)
-	if (not x) and (z.mode == "far" or z.mode == "hive") then
+	if (not x) and (z.mode == "far" or z.mode == "hive" or z.mode == "creep") then
 		x, y, zz = FindZoneBurrowSpot({mode = "far", x = z.x, z = z.z, r = z.r*1.5})
 	end
 	if x then
@@ -1175,6 +1348,9 @@ local function InZone(z, x, zz, radiusMult)
 	if not z then
 		return true
 	end
+	if z.mode == "creep" then
+		return CreepAt(x, zz)
+	end
 	if z.mode == "far" or z.mode == "hive" then
 		local dx, dz = x - z.x, zz - z.z
 		local r = z.r*(radiusMult or 1)
@@ -1210,7 +1386,16 @@ local function FindMetalBurrowSpot(z, fromID)
 	for i = 1, #spots do
 		local x, zz = spots[i].x, spots[i].z
 		local score
-		if z and z.mode == "hive" then
+		if z and z.mode == "creep" then
+			if next(data.creepSources) then
+				if CreepAt(x, zz) then
+					score = math.min(MinDistSq(x, zz, burrows), 1e12)
+				end
+			else
+				local dx, dz = x - z.x, zz - z.z
+				score = -(dx*dx + dz*dz)
+			end
+		elseif z and z.mode == "hive" then
 			if burrows[1] then
 				local d = MinDistSq(x, zz, burrows)
 				if d <= reachSq then
@@ -1238,9 +1423,73 @@ local function FindMetalBurrowSpot(z, fromID)
 	return bestX, bestY, bestZ
 end
 
+-- Creep: a free spot on creep at least creepBurrowSpacing from other burrows;
+-- out of a few candidates the one furthest from the burrows, which is near the
+-- edge of the field, so the hive spreads as the creep does.
+local function FindCreepSpot()
+	local sources = data.creepSources
+	if not sources[1] then
+		return nil
+	end
+	local burrows = BurrowPositions()
+	local spacingSq = creepBurrowSpacing*creepBurrowSpacing
+	local bestX, bestY, bestZ, bestScore
+	local found = 0
+	for tries = 1, 80 do
+		local src = sources[random(#sources)]
+		if src.r > 0 then
+			local angle = random()*2*math.pi
+			local dist = src.r*math.sqrt(random())
+			local x = math.floor(math.max(spawnSquare, math.min(Game.mapSizeX - spawnSquare, src.x + dist*math.cos(angle))))
+			local z = math.floor(math.max(spawnSquare, math.min(Game.mapSizeZ - spawnSquare, src.z + dist*math.sin(angle))))
+			if CreepAt(x, z) then
+				local score = MinDistSq(x, z, burrows)
+				if score >= spacingSq then
+					local y = Spring.GetGroundHeight(x, z)
+					if IsGoodBurrowSpot(x, y, z) then
+						if (not bestScore) or score > bestScore then
+							bestX, bestY, bestZ, bestScore = x, y, z, score
+						end
+						found = found + 1
+						if found >= 8 then
+							break
+						end
+					end
+				end
+			end
+		end
+	end
+	return bestX, bestY, bestZ
+end
+
 -- Where the next burrow goes. skip = true: no burrow now (no free metal spot).
 local function FindNewBurrowSpot(fromID)
 	local z = GetZone()
+	if z and z.mode == "creep" then
+		-- burrows only on creep; the first one (or after the creep is gone) at the nest
+		local hasCreep = next(data.creepSources) ~= nil
+		if burrowMetal then
+			local x, y, zz, noMetalMap = FindMetalBurrowSpot(z, fromID)
+			if x then
+				return x, y, zz
+			end
+			if not noMetalMap then
+				return nil, nil, nil, true
+			end
+		end
+		if hasCreep then
+			local x, y, zz = FindCreepSpot()
+			if x then
+				return x, y, zz
+			end
+			return nil, nil, nil, true -- wait for the creep to grow
+		end
+		local x, y, zz = FindBurrowSpotNearZone(z)
+		if x then
+			return x, y, zz
+		end
+		return FindVanillaBurrowSpot()
+	end
 	if burrowMetal then
 		local x, y, zz, noMetalMap = FindMetalBurrowSpot(z, fromID)
 		if x then
@@ -2020,6 +2269,9 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 			data.burrows[unitID] = {targetID = unitID, targetDistance = 100000}
 			UpdateBurrowTarget(unitID, nil)
 			data.burrowsEver = true
+			if creepMode then
+				AddCreepSource(unitID)
+			end
 			if burrowMetal then
 				local _, maxHealth = Spring.GetUnitHealth(unitID)
 				if maxHealth then
@@ -2130,6 +2382,9 @@ function gadget:GameFrame(n)
 		if burrowBuilders then
 			UpdateBuilders(n)
 		end
+		if creepMode then
+			UpdateCreep()
+		end
 	
 		UpdateArmyValue()
 		
@@ -2208,6 +2463,7 @@ end
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 	data.chickenBirths[unitID] = nil
 	data.builders[unitID] = nil
+	data.onCreep[unitID] = nil
 	if data.targets[unitID] then
 		data.targets[unitID] = nil
 		for burrow, burrowdata in pairs(data.burrows) do
@@ -2322,6 +2578,10 @@ function gadget:AllowCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOpt
 			return false -- command was used
 		end
 	end
+	-- Chicken Defense: no extractors on creep (other buildings are blocked by the building mask)
+	if creepMode and creepBlockBuild and mexesUnitDefID[cmdID] and cmdParams[3] and humanTeams[teamID] and CreepAt(cmdParams[1], cmdParams[3]) then
+		return false
+	end
 	return true	-- command was not used
 end
 
@@ -2373,6 +2633,10 @@ function gadget:Initialize()
 	Spring.SetGameRulesParam("difficulty", difficulty)
 	Spring.SetGameRulesParam("chicken_queen_trigger", queenTrigger)
 	Spring.SetGameRulesParam("chicken_queen_mintime", queenMinTime)
+	if creepMode then
+		Spring.SetGameRulesParam("chicken_creep", "")
+		Spring.SetGameRulesParam("chicken_creep_max", creepMaxRadius)
+	end
 
 	for unitName in pairs(chickenTypes) do
 		SetupUnit(unitName)
