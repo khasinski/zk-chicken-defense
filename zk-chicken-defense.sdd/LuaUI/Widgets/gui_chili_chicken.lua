@@ -262,6 +262,11 @@ local function UpdateNextWave()
 		local c2 = Spring.GetGameRulesParam("chicken_next_2")
 		local what = (c1 == c2) and ShortName(c1) or (ShortName(c1) .. " + " .. ShortName(c2))
 		local prefix = (Spring.GetGameRulesParam("chicken_next_elite") == 1) and (red .. "ELITE\008 in ") or "Next wave "
+		-- Night Themes: by day, the first wave of the coming night
+		local theme = Spring.GetGameRulesParam("chicken_night_theme_name")
+		if theme and theme ~= "" and Spring.GetGameRulesParam("chicken_night") == 0 then
+			prefix = ((Spring.GetGameRulesParam("chicken_next_elite") == 1) and red or "\255\150\150\255") .. theme .. "\008 in "
+		end
 		caption = prefix .. secondsLeft .. "s: " .. what
 		local budget = Spring.GetGameRulesParam("chicken_army_budget")
 		if budget and budget > 0 then

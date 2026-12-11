@@ -485,7 +485,9 @@ cleanseChance = 0.25		-- per cell and second
 -- night) is a Blood Moon where every wave is elite
 nightThemes = modoptions.chicken_nightthemes == nil or Spring.Utilities.tobool(modoptions.chicken_nightthemes)
 bloodMoonEvery = tonumber(modoptions.chicken_bloodmoon) or 4
-themeTechAhead = 6*60		-- theme chickens may come this many seconds before their usual time
+themeTechAhead = 2*60		-- theme chickens may come this many seconds before their usual time
+themeWeightMax = 10		-- theme pools: a chicken's weight grows 1 per minute since it unlocked, up to this
+techAheadMax = 6*60		-- "night" and army scaling: chickens are never more than this far ahead of the clock
 nightThemeDefs = {
 	siege = {name = "Siege Night", desc = "artillery chickens: your turrets will not hold alone",
 		pool = {"chickens", "chickenr", "chickenwurm", "chicken_sporeshooter", "chickenblobber"}, sizeMult = 1},

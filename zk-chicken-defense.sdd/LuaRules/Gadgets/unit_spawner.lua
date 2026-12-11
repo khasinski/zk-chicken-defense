@@ -633,7 +633,7 @@ local function ChooseTarget(unitID)
 	return {spGetUnitPosition(targetID)}
 end
 
-local function IsChickenTechAvailable(chickenName, chickenDef, time, techMod)
+local function IsChickenTechAvailable(chickenName, chickenDef, time, techMod, keepObsolete)
 	local currTech = time + techMod
 	local min = time * techTimeFloorFactor
 	if currTech < min then
@@ -646,7 +646,7 @@ local function IsChickenTechAvailable(chickenName, chickenDef, time, techMod)
 	if currTech < chickenDef.time then
 		return false
 	end
-	if chickenDef.obsolete and (chickenDef.obsolete < currTech) then
+	if chickenDef.obsolete and (chickenDef.obsolete < currTech) and not keepObsolete then
 		return false
 	end
 	return true
@@ -672,14 +672,26 @@ local function ChooseChicken(units, useTech, extraTech)
 			techMod = math.max(techMod, 0) + math.min(data.armyValue/armyTechDivisor, armyTechMax)
 		end
 		techMod = techMod + (extraTech or 0)
+		if creepNightMode or armyScale > 0 then
+			-- creep, army and theme bonuses together stay within techAheadMax
+			techMod = math.min(techMod, techAheadMax)
+		end
 	end
 	local counters = useTech and armyScale > 0
 	local weightSum = 0
 	for chickenName, c in pairs(units) do
-		if IsChickenTechAvailable(chickenName, c, s, techMod) then
+		-- Night Themes: a small pool keeps its cheap (obsolete) chickens as filler
+		if IsChickenTechAvailable(chickenName, c, s, techMod, extraTech ~= nil) then
 			local chance = math.floor((c.initialChance or 1) + (s - (c.time/60)) * (c.timeChanceMult or 0))
 			if chance > 0 then
 				local w = chance
+				if extraTech then
+					-- Night Themes: a theme pool is small, so a newly unlocked
+					-- (strong) chicken would come often at once; weight each one
+					-- by the minutes it has been available instead
+					local currTech = math.max(s + techMod, s*techTimeFloorFactor)
+					w = w*math.min(themeWeightMax, 1 + math.max(0, currTech - c.time)/60)
+				end
 				if counters then
 					w = w*CounterWeight(chickenName)
 				end
@@ -2984,9 +2996,21 @@ local function UpdateDayNight(t)
 		Dawn()
 		SetNightTheme(PickNightTheme(data.nightCount + 1))
 		local def = data.nightTheme and nightThemeDefs[data.nightTheme]
-		if def then
-			echo("Chicken Defense: the coming night: " .. def.name)
+		-- roll the first wave of the coming night now, so the panel shows it
+		-- all day and you can prepare
+		if not data.victory then
+			data.waveSchedule = math.max(data.waveSchedule, math.ceil((t + left)*30) + 1)
+			Spring.SetGameRulesParam("chicken_wave_frame", data.waveSchedule)
+			local c1, c2 = ChooseWaveChickens()
+			if c1 then
+				data.nextWave = {c1, c2}
+				Spring.SetGameRulesParam("chicken_next_1", c1)
+				Spring.SetGameRulesParam("chicken_next_2", c2)
+				Spring.SetGameRulesParam("chicken_next_elite", (IsEliteWave(data.waveNumber + 1) or data.nightTheme == "bloodmoon") and 1 or 0)
+				Spring.SetGameRulesParam("chicken_next_frame", data.waveSchedule)
+			end
 		end
+		echo("Chicken Defense: the coming night: " .. (def and def.name or "plain") .. (data.nextWave and (" (" .. data.nextWave[1] .. ", " .. data.nextWave[2] .. ")") or ""))
 	end
 	data.wasNight = night
 	if night and t >= data.nextNightPack then
