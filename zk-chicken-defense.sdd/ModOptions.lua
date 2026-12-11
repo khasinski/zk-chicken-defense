@@ -1081,7 +1081,7 @@ local options = {
     items  = {
       { key = 'timer', name = "Timer", desc = 'A new burrow appears on the creep every so often (burrow spawn rate), like in the other zone modes.' },
       { key = 'night', name = "Day and Night", desc = 'Like Metal Spots, plus a day/night cycle: the creep spreads unevenly and only at night, stays after its burrow dies and must be cleansed: by day your ground units clean the creep edge around them (not next to living burrows). Waves only come at night, chickens also crawl out of the creep at night (more creep, more chickens), and at dawn the chickens still on the creep go back into it (elites stay).' },
-      { key = 'metal', name = "Metal Spots", desc = 'No burrow timer. Every free metal spot the creep covers starts growing a burrow (45 s, it can be killed while growing; not while your units stand within 400 elmos). The creep spreads faster on harder difficulties and with more players, and Burrow Spawn Rate slows it down.' },
+      { key = 'metal', name = "Metal Spots", desc = 'No burrow timer. Every free metal spot the creep covers starts growing a burrow (45 s, underground: it cannot be shot, but your units standing within 400 elmos stop it and after 8 s it collapses; a spot whose burrow died stays free for 4 minutes). The creep spreads faster on harder difficulties and with more players, and Burrow Spawn Rate slows it down.' },
     },
   },
   {
@@ -1151,6 +1151,25 @@ local options = {
     min    = 1,
     max    = 20,
     step   = 0.5,
+  },
+  {
+    key    = 'chicken_nightthemes',
+    name   = 'Night Themes',
+    desc   = 'Creep Growth "Day and Night": every night has a theme (Siege Night, Night of Wings, Swarm Night), announced during the day before and picked against your army. Every Nth night is a Blood Moon (all waves elite), and so is the night the queen comes.',
+    type   = 'bool',
+    section= 'chickensettings',
+    def    = true,
+  },
+  {
+    key    = 'chicken_bloodmoon',
+    name   = 'Blood Moon Every N Nights',
+    desc   = 'Night Themes: every Nth night is a Blood Moon (all waves elite). 0 = only the queen\'s night.',
+    type   = 'number',
+    section= 'chickensettings',
+    def    = 4,
+    min    = 0,
+    max    = 10,
+    step   = 1,
   },
   {
     key    = 'chicken_mothernest',

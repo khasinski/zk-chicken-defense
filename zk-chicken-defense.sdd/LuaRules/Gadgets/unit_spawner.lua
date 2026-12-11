@@ -145,6 +145,11 @@ local data = {
 	growingBurrows = {},
 	wasNight = false,		-- Creep Growth "night"
 	nextNightPack = 0,
+	nightTheme = nil,		-- theme of the current (or, by day, the coming) night
+	lastTheme = nil,
+	nightCount = 0,
+	themeInit = false,
+	burnedSpots = {},		-- {x, z, t}: no burrow grows here until game second t
 	despawning = {},		-- unitID -> true: chickens going back into the creep at dawn	-- Creep Growth "metal": nanoframe unitID -> {x, z, progress}
 }
 
@@ -649,7 +654,7 @@ end
 
 local CreepCellCount -- Creep Growth "night", defined with the creep grid
 
-local function ChooseChicken(units, useTech)
+local function ChooseChicken(units, useTech, extraTech)
 	local s = spGetGameSeconds() + math.floor(gameFrameOffset/30)
 	units = units or chickenTypes
 	local choices,choisesN = {},0
@@ -666,6 +671,7 @@ local function ChooseChicken(units, useTech)
 			-- clock, and a big army makes them tech up faster
 			techMod = math.max(techMod, 0) + math.min(data.armyValue/armyTechDivisor, armyTechMax)
 		end
+		techMod = techMod + (extraTech or 0)
 	end
 	local counters = useTech and armyScale > 0
 	local weightSum = 0
@@ -697,6 +703,45 @@ local function ChooseChicken(units, useTech)
 		return choices[choisesN][1]
 	end
 	return Pick(), Pick()
+end
+
+-- Chicken Defense: night themes (Creep Growth "night"). A theme narrows the
+-- wave chickens to its pool, which may come up to themeTechAhead early.
+local function ThemeUnits(theme)
+	local def = theme and nightThemeDefs[theme]
+	if not (def and def.pool) then
+		return nil
+	end
+	if not def.units then
+		def.units = {}
+		for _, name in ipairs(def.pool) do
+			if chickenTypes[name] then
+				def.units[name] = chickenTypes[name]
+			end
+		end
+	end
+	return def.units
+end
+
+local function ChooseWaveChickens()
+	local units = creepNightMode and ThemeUnits(data.nightTheme)
+	if units then
+		local c1, c2 = ChooseChicken(units, true, themeTechAhead)
+		if c1 then
+			return c1, c2
+		end
+	end
+	return ChooseChicken(chickenTypes, true)
+end
+
+-- the theme that counters the players' army best (queen escort)
+local function BestCounterTheme()
+	if data.armyStatic > 0.35 then
+		return "siege"
+	elseif data.armyAntiAir < 0.2 then
+		return "air"
+	end
+	return "swarm"
 end
 
 
@@ -1127,6 +1172,18 @@ local function NightInfo(t)
 end
 GG.Chicken.NightInfo = NightInfo
 
+-- the queen comes at the start of a night (not in the second half of one)
+local function AlignToNight(t)
+	local night, left = NightInfo(t)
+	if night then
+		if left >= nightLength*0.5 then
+			return t
+		end
+		return t + left + dayLength + 1
+	end
+	return t + left + 1
+end
+
 local gridDirty = true
 
 local function SetCorrupt(i, on)
@@ -1357,8 +1414,23 @@ local function GrowingBurrowCount()
 	return SetCount(data.growingBurrows)
 end
 
+local function BurnSpot(x, z)
+	if x then
+		data.burnedSpots[#data.burnedSpots + 1] = {x = x, z = z, t = spGetGameSeconds() + burnedSpotTime}
+	end
+end
+
 local function SpotTaken(x, z)
 	local d2 = creepMetalSpotDist*creepMetalSpotDist
+	local now = spGetGameSeconds()
+	for i = #data.burnedSpots, 1, -1 do
+		local b = data.burnedSpots[i]
+		if b.t <= now then
+			table.remove(data.burnedSpots, i)
+		elseif (b.x - x)^2 + (b.z - z)^2 < d2 then
+			return true
+		end
+	end
 	for _, list in ipairs({data.burrows, data.growingBurrows}) do
 		for unitID in pairs(list) do
 			local bx, _, bz = spGetUnitPosition(unitID)
@@ -1402,8 +1474,11 @@ local function StartGrowingBurrows()
 					local unitID = spCreateUnit(burrowName, x, y, z, "n", chickenTeamID, true)
 					creatingGrowingBurrow = false
 					if unitID then
-						data.growingBurrows[unitID] = {x = x, z = z, progress = 0}
+						data.growingBurrows[unitID] = {x = x, z = z, progress = 0, blocked = 0}
 						spSetUnitHealth(unitID, {build = 0.01})
+						-- grows underground: not targeted, takes no damage (UnitPreDamaged);
+						-- only player units standing next to it stop it
+						Spring.SetUnitNeutral(unitID, true)
 						Spring.SpawnCEG("dirt", x, y, z)
 					end
 					return -- one per second
@@ -1420,11 +1495,25 @@ local function UpdateGrowingBurrows()
 	for unitID, g in pairs(data.growingBurrows) do
 		if not Spring.ValidUnitID(unitID) or Spring.GetUnitIsDead(unitID) then
 			data.growingBurrows[unitID] = nil
+		elseif IsPlayerUnitNear(g.x, g.z, creepMetalPlayerDist) then
+			-- your units stand on it: it stops growing, and after
+			-- burrowBlockTime seconds it collapses and the spot burns
+			g.blocked = (g.blocked or 0) + 1
+			if g.blocked >= burrowBlockTime then
+				data.growingBurrows[unitID] = nil
+				data.despawning[unitID] = true
+				BurnSpot(g.x, g.z)
+				Spring.SpawnCEG("dirt", g.x, Spring.GetGroundHeight(g.x, g.z), g.z)
+				Spring.DestroyUnit(unitID, false, true)
+				echo("Chicken Defense: a growing burrow collapsed under your units")
+			end
 		else
+			g.blocked = 0
 			g.progress = math.min(1, g.progress + step)
 			local _, maxHealth = Spring.GetUnitHealth(unitID)
 			if g.progress >= 1 then
 				data.growingBurrows[unitID] = nil
+				Spring.SetUnitNeutral(unitID, false)
 				spSetUnitHealth(unitID, {build = 1})
 				if maxHealth then
 					spSetUnitHealth(unitID, maxHealth)
@@ -2164,6 +2253,14 @@ end
 local function PlanQueen()
 	local qt = queenType
 	local reason
+	if creepNightMode then
+		-- the queen comes with a night, picked against your army
+		data.queenTime = AlignToNight(data.queenTime)
+		Spring.SetGameRulesParam("queenTime", data.queenTime)
+		if qt == "random" then
+			qt = "adaptive"
+		end
+	end
 	if qt == "adaptive" then
 		qt, reason = AdaptiveQueenType()
 		echo(("Chicken Defense: adaptive queen %s (static %.0f%%, mobile %.0f%%, anti-air %.0f%%)"):format(qt,
@@ -2279,6 +2376,20 @@ local function SpawnQueen()
 		end
 	end
 	
+	-- Creep Growth "night": an elite escort that counters your army
+	if creepNightMode and queenID and queenEscortSquads > 0 then
+		local c1, c2 = ChooseChicken(ThemeUnits(BestCounterTheme()), true, themeTechAhead)
+		if not c1 then
+			c1, c2 = ChooseChicken(chickenTypes, true)
+		end
+		if c1 then
+			for _, name in ipairs({c1, c2}) do
+				SpawnChicken(queenID, math.ceil(queenEscortSquads*playerCount*chickenTypes[name].squadSize), name, true)
+			end
+			echo("Chicken Defense: the queen brings an elite escort (" .. c1 .. ", " .. c2 .. ")")
+		end
+	end
+
 	Spring.SetGameRulesParam("chicken_queen_frame", -1)
 	return queenID
 end
@@ -2451,7 +2562,7 @@ local function Wave()
 	
 	data.waveNumber = data.waveNumber + 1
 	data.humanAggroPerWave[data.waveNumber] = data.humanAggro
-	local elite = IsEliteWave(data.waveNumber)
+	local elite = IsEliteWave(data.waveNumber) or (creepNightMode and data.nightTheme == "bloodmoon")
 	Spring.SetGameRulesParam("chicken_wave_number", data.waveNumber)
 	
 	local burrowCount = SetCount(data.burrows)
@@ -2486,7 +2597,7 @@ local function Wave()
 		chicken1Name, chicken2Name = data.nextWave[1], data.nextWave[2]
 		data.nextWave = nil
 	else
-		chicken1Name, chicken2Name = ChooseChicken(chickenTypes, true)
+		chicken1Name, chicken2Name = ChooseWaveChickens()
 	end
 	local turret = ChooseChicken(defenders)
 	local support = ChooseChicken(supporters, true)
@@ -2498,6 +2609,9 @@ local function Wave()
 	end
 	
 	squadNumber = squadNumber * waveIntervalMult -- Chicken Defense: fewer, bigger waves
+	if creepNightMode and data.nightTheme and nightThemeDefs[data.nightTheme] then
+		squadNumber = squadNumber * (nightThemeDefs[data.nightTheme].sizeMult or 1)
+	end
 	if creepNightMode then
 		-- Creep Growth "night": the bigger the creep, the bigger the waves
 		local cells = CreepCellCount()
@@ -2751,7 +2865,7 @@ local function NightPack()
 	if not edge[1] then
 		return
 	end
-	local name = (data.nextWave and data.nextWave[1]) or ChooseChicken(chickenTypes, true)
+	local name = (data.nextWave and data.nextWave[1]) or ChooseWaveChickens()
 	if not name then
 		return
 	end
@@ -2795,15 +2909,84 @@ local function Dawn()
 	echo("Chicken Defense: dawn. " .. gone .. " chickens went back into the creep")
 end
 
+local THEME_KEYS = {"siege", "air", "swarm"}
+
+-- picked by day (so the panel can announce it), weighted by your army
+local function PickNightTheme(nightIndex)
+	if not nightThemes then
+		return nil
+	end
+	if bloodMoonEvery > 0 and nightIndex % bloodMoonEvery == 0 then
+		return "bloodmoon"
+	end
+	local w = {
+		siege = 0.1 + data.armyStatic,
+		air = 0.1 + math.max(0, 0.4 - data.armyAntiAir),
+		swarm = 0.1 + math.max(0, 0.6 - data.armyStatic),
+	}
+	if data.lastTheme and w[data.lastTheme] then
+		w[data.lastTheme] = w[data.lastTheme]*0.3
+	end
+	local sum, list = 0, {}
+	for _, k in ipairs(THEME_KEYS) do
+		if ChooseChicken(ThemeUnits(k), true, themeTechAhead) then
+			sum = sum + w[k]
+			list[#list + 1] = k
+		end
+	end
+	if sum <= 0 then
+		return nil
+	end
+	local r = random()*sum
+	for _, k in ipairs(list) do
+		r = r - w[k]
+		if r <= 0 then
+			return k
+		end
+	end
+	return list[#list]
+end
+
+local function SetNightTheme(theme)
+	data.nightTheme = theme
+	if theme then
+		data.lastTheme = theme
+	end
+	local def = theme and nightThemeDefs[theme]
+	Spring.SetGameRulesParam("chicken_night_theme", theme or "")
+	Spring.SetGameRulesParam("chicken_night_theme_name", def and def.name or "")
+	Spring.SetGameRulesParam("chicken_night_theme_desc", def and def.desc or "")
+end
+
 local function UpdateDayNight(t)
 	local night, left = NightInfo(t)
 	Spring.SetGameRulesParam("chicken_night", night and 1 or 0)
 	Spring.SetGameRulesParam("chicken_daynight_switch", t + left)
+	if not data.themeInit then
+		data.themeInit = true
+		SetNightTheme(PickNightTheme(1))
+	end
 	if night and not data.wasNight then
-		echo("Chicken Defense: night falls")
+		data.nightCount = data.nightCount + 1
+		-- the queen's night is a Blood Moon
+		if nightThemes and data.queenPlan and not data.endgame then
+			SetNightTheme("bloodmoon")
+		end
+		local def = data.nightTheme and nightThemeDefs[data.nightTheme]
+		echo("Chicken Defense: night falls" .. (def and (": " .. def.name) or ""))
+		if def then
+			_G.chickenEventArgs = {type = "nightTheme", def.name, def.desc}
+			SendToUnsynced("ChickenEvent")
+			_G.chickenEventArgs = nil
+		end
 		data.nextNightPack = t + nightSpawnInterval
 	elseif data.wasNight and not night then
 		Dawn()
+		SetNightTheme(PickNightTheme(data.nightCount + 1))
+		local def = data.nightTheme and nightThemeDefs[data.nightTheme]
+		if def then
+			echo("Chicken Defense: the coming night: " .. def.name)
+		end
 	end
 	data.wasNight = night
 	if night and t >= data.nextNightPack then
@@ -2828,12 +3011,12 @@ function gadget:GameFrame(n)
 	--if data.waveSchedule[n] then
 	-- Chicken Defense: pre-roll the next wave and announce it
 	if wavePreviewTime > 0 and (not data.nextWave) and (not data.victory) and (not Spring.IsGameOver()) and n > data.waveSchedule - wavePreviewTime*30 and n <= data.waveSchedule then
-		local c1, c2 = ChooseChicken(chickenTypes, true)
+		local c1, c2 = ChooseWaveChickens()
 		if c1 then
 			data.nextWave = {c1, c2}
 			Spring.SetGameRulesParam("chicken_next_1", c1)
 			Spring.SetGameRulesParam("chicken_next_2", c2)
-			Spring.SetGameRulesParam("chicken_next_elite", IsEliteWave(data.waveNumber + 1) and 1 or 0)
+			Spring.SetGameRulesParam("chicken_next_elite", (IsEliteWave(data.waveNumber + 1) or (creepNightMode and data.nightTheme == "bloodmoon")) and 1 or 0)
 			Spring.SetGameRulesParam("chicken_next_frame", data.waveSchedule)
 		end
 	end
@@ -2913,6 +3096,15 @@ function gadget:GameFrame(n)
 	
 		UpdateArmyValue()
 		
+		-- Creep Growth "night": the queen comes with a night
+		if creepNightMode and (not data.queenPlan) and (not data.endgame) then
+			local q = AlignToNight(data.queenTime)
+			if q ~= data.queenTime then
+				data.queenTime = q
+				Spring.SetGameRulesParam("queenTime", q)
+			end
+		end
+
 		-- Chicken Defense: announce the queen type queenWarnTime before she comes
 		if (not data.queenPlan) and (not data.endgame) and (not endlessMode) and (not pvp) and queenTrigger ~= "hive" and (t >= data.queenTime - queenWarnTime) then
 			PlanQueen()
@@ -2985,6 +3177,14 @@ function gadget:GameFrame(n)
 end
 
 
+-- Chicken Defense: burrows growing underground take no damage
+function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weaponDefID, attackerID, attackerDefID, attackerTeam)
+	if data.growingBurrows[unitID] then
+		return 0, 0
+	end
+	return damage
+end
+
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 	data.chickenBirths[unitID] = nil
 	if data.despawning[unitID] then
@@ -3030,6 +3230,10 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 	end
 	if (data.burrows[unitID]) then
 		data.burrows[unitID] = nil
+		if creepMetalMode then
+			local bx, _, bz = spGetUnitPosition(unitID)
+			BurnSpot(bx, bz)
+		end
 		local count = 0
 		local burrowsOrdered = {}
 		for _,id in pairs(data.burrows) do

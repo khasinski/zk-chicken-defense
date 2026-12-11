@@ -269,6 +269,11 @@ local function UpdateNextWave()
 		end
 	elseif waveFrame and waveFrame >= 0 then
 		caption = "Next wave in " .. math.max(0, math.ceil((waveFrame - frame)/30)) .. "s"
+		-- Night Themes: by day, name the coming night
+		local theme = Spring.GetGameRulesParam("chicken_night_theme_name")
+		if theme and theme ~= "" and Spring.GetGameRulesParam("chicken_night") == 0 then
+			caption = "\255\150\150\255" .. theme .. "\008 in " .. math.max(0, math.ceil((waveFrame - frame)/30)) .. "s"
+		end
 	else
 		caption = ""
 	end
@@ -377,8 +382,10 @@ local function UpdateRules()
 		if switch then
 			local left = math.max(0, math.floor(switch - Spring.GetGameSeconds()))
 			local clock = ("%d:%02d"):format(math.floor(left/60), left%60)
+			local theme = Spring.GetGameRulesParam("chicken_night_theme_name")
+			theme = (theme and theme ~= "") and theme or nil
 			if Spring.GetGameRulesParam("chicken_night") == 1 then
-				substr = substr .. " | \255\150\150\255Night\008 " .. clock
+				substr = substr .. " | \255\150\150\255" .. (theme or "Night") .. "\008 " .. clock
 			else
 				substr = substr .. " | \255\255\230\120Day\008 " .. clock
 			end
@@ -458,6 +465,13 @@ function ChickenEvent(chickenEventArgs)
 			waveMessage[2] = "(" .. chickenEventArgs[2] .. ")"
 		end
 		waveMessage[#waveMessage + 1] = (chickenEventArgs[3] or 60) .. " seconds"
+		waveTime = Spring.GetTimer()
+	elseif (chickenEventArgs.type == "nightTheme") then
+		waveMessage    = {}
+		waveMessage[1] = chickenEventArgs[1] or "Night"
+		if chickenEventArgs[2] then
+			waveMessage[2] = chickenEventArgs[2]
+		end
 		waveTime = Spring.GetTimer()
 	elseif (chickenEventArgs.type == "queenEnrage") then
 		waveMessage    = {}

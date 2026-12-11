@@ -480,6 +480,28 @@ creepTechMax = 900			-- at most this many seconds
 cleanseRadius = 160			-- by day your ground units cleanse creep edge cells this close
 cleanseChance = 0.25		-- per cell and second
 
+-- Night themes ("night"): each night has a theme, announced the day before and
+-- weighted against your army; every bloodMoonEvery-th night (and the queen's
+-- night) is a Blood Moon where every wave is elite
+nightThemes = modoptions.chicken_nightthemes == nil or Spring.Utilities.tobool(modoptions.chicken_nightthemes)
+bloodMoonEvery = tonumber(modoptions.chicken_bloodmoon) or 4
+themeTechAhead = 6*60		-- theme chickens may come this many seconds before their usual time
+nightThemeDefs = {
+	siege = {name = "Siege Night", desc = "artillery chickens: your turrets will not hold alone",
+		pool = {"chickens", "chickenr", "chickenwurm", "chicken_sporeshooter", "chickenblobber"}, sizeMult = 1},
+	air = {name = "Night of Wings", desc = "flyers: build anti-air",
+		pool = {"chicken_pigeon", "chicken_roc", "chickenf", "chicken_blimpy"}, sizeMult = 1},
+	swarm = {name = "Swarm Night", desc = "a horde of fast chickens: hold your lines",
+		pool = {"chicken", "chickena", "chickenc"}, sizeMult = 1.5},
+	bloodmoon = {name = "Blood Moon", desc = "every wave is elite", sizeMult = 1},
+}
+-- metal spot burrows ("metal", "night"): they grow underground (no damage);
+-- only your units standing next to one stop it, and after burrowBlockTime
+-- seconds it collapses. A spot whose burrow died or collapsed is burned.
+burrowBlockTime = 8
+burnedSpotTime = 240
+queenEscortSquads = 10		-- "night": the queen's elite escort, squads per player
+
 -- Burrow spawn interval multiplier (> 1: burrows appear less often)
 burrowRateMult = tonumber(modoptions.chicken_burrowrate) or 1
 

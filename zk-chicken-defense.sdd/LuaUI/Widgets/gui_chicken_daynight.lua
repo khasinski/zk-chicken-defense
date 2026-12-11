@@ -21,7 +21,11 @@ local DUSK = 20
 local DAWN = 15
 
 local nightLength = 180
-local vsx, vsy = 1, 1
+
+-- DrawScreenEffects is not UI-scaled, but Zero-K's Spring.GetViewGeometry is
+-- (divided by the interface scale, e.g. 2 on 4K screens), so use real pixels:
+-- gl.GetViewSizes is left unscaled on purpose.
+local GetRealViewGeometry = gl.GetViewSizes or (Spring.Orig and Spring.Orig.GetViewGeometry) or Spring.GetViewGeometry
 
 function widget:Initialize()
 	if Spring.GetModOptions().chicken_creepgrowth ~= "night" or Spring.GetModOptions().chicken_burrowzone ~= "creep" then
@@ -29,11 +33,6 @@ function widget:Initialize()
 		return
 	end
 	nightLength = (tonumber(Spring.GetModOptions().chicken_nightlength) or 3)*60
-	vsx, vsy = Spring.GetViewGeometry()
-end
-
-function widget:ViewResize(x, y)
-	vsx, vsy = x, y
 end
 
 local function Darkness()
@@ -48,7 +47,8 @@ local function Darkness()
 		return math.max(0, math.min(1, elapsed/DUSK + 0.5, left/DAWN))
 	end
 	if left < DUSK then
-		return math.max(0, 0.5*(1 - left/DUSK))
+		-- clamped: a stale switch time (left < 0) must not keep darkening the day
+		return math.max(0, math.min(0.5, 0.5*(1 - left/DUSK)))
 	end
 	return 0
 end
@@ -58,7 +58,12 @@ function widget:DrawScreenEffects()
 	if d <= 0 then
 		return
 	end
-	gl.Color(0.02, 0.03, 0.12, MAX_ALPHA*d)
+	local vsx, vsy = GetRealViewGeometry()
+	if Spring.GetGameRulesParam("chicken_night_theme") == "bloodmoon" then
+		gl.Color(0.16, 0.0, 0.01, MAX_ALPHA*d)
+	else
+		gl.Color(0.02, 0.03, 0.12, MAX_ALPHA*d)
+	end
 	gl.Rect(0, 0, vsx, vsy)
 	gl.Color(1, 1, 1, 1)
 end
