@@ -2639,12 +2639,17 @@ local function Wave()
 	-- Chicken Defense: army scaling. The wave costs at least armyScale % of the
 	-- players' combat value; past armyMaxPerWave chickens the rest buys health.
 	local armyHealthMult = 1
-	if armyScale > 0 and burrowCount > 0 then
+	-- every burrow spawns the wave once, every queen queenSpawnMult times
+	local spawners = burrowCount
+	if data.queenID then
+		for _ in pairs(data.queens) do spawners = spawners + queenSpawnMult end
+	end
+	if armyScale > 0 and spawners > 0 then
 		-- the engine reports 0 cost for chickens, so use the unit files' costs
 		local cost1 = chickenMetalCost[chicken1Name] or 100
 		local cost2 = chickenMetalCost[chicken2Name] or 100
-		local baseCount = (chicken1Number + chicken2Number)*burrowCount
-		local baseValue = (chicken1Number*cost1 + chicken2Number*cost2)*burrowCount
+		local baseCount = (chicken1Number + chicken2Number)*spawners
+		local baseValue = (chicken1Number*cost1 + chicken2Number*cost2)*spawners
 		local target = data.armyValue*armyScale/100
 		if baseValue > 0 and target > baseValue then
 			local factor = target/baseValue
