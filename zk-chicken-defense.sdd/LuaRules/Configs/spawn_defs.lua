@@ -352,37 +352,11 @@ if modoptions.chicken_nominiqueen then
 		d.miniQueenTime = {}
 	end
 end
--- Chicken Defense: lobbies only send modoptions that were changed, so the
--- defaults from ModOptions.lua have to be repeated here.
-humanAggroMin = tonumber(modoptions.chicken_minaggro) or 0
-humanAggroMax = tonumber(modoptions.chicken_maxaggro) or 0
-if humanAggroMax < humanAggroMin then
-	humanAggroMax = humanAggroMin
+if modoptions.chicken_minaggro then
+	humanAggroMin = tonumber(modoptions.chicken_minaggro)
 end
-
-burrowZone = modoptions.chicken_burrowzone or "box"
-burrowZoneRadius = tonumber(modoptions.chicken_zoneradius) or 0.35
-wavePreviewTime = tonumber(modoptions.chicken_wavepreview) or 30
-eliteEvery = tonumber(modoptions.chicken_eliteevery) or 5
-eliteHealthMult = tonumber(modoptions.chicken_elitehealth) or 3
-eliteReloadMult = 1.5
-eliteMoveMult = 1.25
-
--- fewer, bigger waves: interval and size are both multiplied
-waveIntervalMult = tonumber(modoptions.chicken_waveinterval) or 2
-for _, d in pairs(difficulties) do
-	d.chickenSpawnRate = (d.chickenSpawnRate or chickenSpawnRate)*waveIntervalMult
-end
-
--- An explicit lobby setting wins; the default 40 only caps the difficulty value
--- (so Easy / Very Easy keep their lower limits).
-local maxBurrowsOverride = tonumber(modoptions.chicken_maxburrows)
-for _, d in pairs(difficulties) do
-	if maxBurrowsOverride then
-		d.maxBurrows = maxBurrowsOverride
-	else
-		d.maxBurrows = math.min(d.maxBurrows or maxBurrows, 40)
-	end
+if modoptions.chicken_maxaggro then
+	humanAggroMax = tonumber(modoptions.chicken_maxaggro)
 end
 if modoptions.chicken_maxtech then
 	techTimeMax = tonumber(modoptions.chicken_maxtech)
@@ -390,135 +364,52 @@ end
 if modoptions.chicken_endless then
 	endlessMode = Spring.Utilities.tobool(modoptions.chicken_endless)
 end
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
 
--- Army scaling (off by default): every wave gets a metal budget of
--- armyScale % of the players' combat value (units and turrets that have a
--- weapon; economy, builders, Badger mines and drones do not count).
-armyScale = tonumber(modoptions.chicken_armyscale) or 0
-armyMaxPerWave = 300		-- above this many chickens per wave the budget buys health instead of numbers
-armyMaxHealthMult = 4
-armyTechDivisor = 1000		-- army scaling: chickens tech up 1 s per this much combat value
-armyTechMax = 600			-- seconds
-armyCounterWeight = 3		-- extra pick weight of a counter chicken at 100% share of the countered army type
-armySmoothing = 60			-- seconds, averaging window of the army value
--- metalCost from the unit files (the engine reports 0 for chickens)
-chickenMetalCost = {
-	chicken = 25, chicken_pigeon = 40, chickens = 160, chickena = 300, chickenr = 200,
-	chickenwurm = 350, chicken_roc = 1250, chicken_sporeshooter = 500, chickenf = 150,
-	chickenc = 400, chickenblobber = 1200, chicken_blimpy = 550, chicken_tiamat = 1750,
-	chicken_leaper = 100, chicken_digger = 40, chicken_dodo = 170, chicken_spidermonkey = 300,
-	chicken_shield = 700, chickend = 120, chicken_rafflesia = 480,
-}
+--------------------------------------------------------------------------------
+-- Chicken Defense (no options: the mode is always like this)
+--------------------------------------------------------------------------------
 
--- Queen: random type, announced queenWarnTime seconds before she arrives
-queenType = modoptions.chicken_queentype or "random"
-queenWarnTime = 60
-queenArmyHP = tonumber(modoptions.chicken_queenarmyhp) or 5	-- queen health per metal of the players' combat value; 0 = off
-queenArmyHPMax = 10			-- at most this many times the normal queen health
-queenEnrageAt = {0.66, 0.33}	-- health fractions at which the queen enrages
-broodInterval = 12			-- seconds between Brood Mother hatches
-siegeBurrowInterval = 60	-- seconds between burrows raised by the Siege Queen
-queenTypeHealth = {classic = 1, brood = 0.6, twins = 0.55, digger = 0.8, siege = 1.5, sky = 1}
--- adaptive queen: shares of the players' combat value (smoothed), checked in this order
-queenAdaptiveMobileMin = 0.25	-- less mobile army than this: Burrowing Queen
-queenAdaptiveStaticMin = 0.25	-- fewer static defenses than this: Siege Queen
-queenAdaptiveAntiAirMin = 0.05	-- less anti-air than this: Sky Queen
-queenAdaptiveStaticBrood = 0.6	-- more static defenses than this: Brood Mother; otherwise Classic
+-- elite waves: every eliteEvery-th wave is tougher and faster
+eliteEvery = 5
+eliteHealthMult = 3
+eliteReloadMult = 1.5
+eliteMoveMult = 1.25
 
--- Queen trigger: "time" (vanilla timer), "hive" (when no burrow and no builder
--- is left, but not before queenMinTime) or "either" (whichever comes first)
-queenTrigger = modoptions.chicken_queentrigger or "time"
-queenMinTime = (tonumber(modoptions.chicken_queenmintime) or 20)*60
-
--- Hive burrow zone: one nest on the far side that grows burrow by burrow
-hiveSeedRadius = 600		-- the first burrow appears this close to the far point
-hiveMinDist = 400			-- a new burrow appears this far from an existing one ...
-hiveMaxDist = 900			-- ... and no further
-hiveMetalReach = 1400		-- with burrows on metal: how far from the hive a metal spot may be
-hiveMinPlayerDist = 1200	-- the hive does not grow closer than this to any player unit (vanilla: 700)
-
--- Creep (chicken_burrowzone=creep): every burrow spreads a creep field around
--- it; new burrows only appear on creep, players cannot build on it and
--- chickens run faster on it. The field recedes when its burrow dies.
-creepCell = 64				-- elmos per creep grid cell (4x4 building mask tiles)
-creepStartRadius = 160		-- creep radius of a new burrow
-creepMaxRadius = tonumber(modoptions.chicken_creepradius) or 700
-creepGrowRate = 6*(tonumber(modoptions.chicken_creepspeed) or 1)	-- elmos per second
-creepRecedeRate = 10		-- elmos per second once the burrow is dead
-creepBurrowSpacing = 320	-- new burrows at least this far from other burrows
-creepBlockBuild = modoptions.chicken_creepblock == nil or Spring.Utilities.tobool(modoptions.chicken_creepblock)
-creepChickenSpeed = 1.25	-- chicken move speed multiplier on creep
--- Creep Growth "metal": no burrow timer; every free metal spot the creep
--- covers starts growing a burrow (a nanoframe that can be killed until done).
--- The creep spread speed takes over the role of the burrow spawn rate: it is
--- scaled by difficulty and player count like burrowSpawnRate was.
-creepGrowth = modoptions.chicken_creepgrowth or "timer"
--- Mother Nest: the first burrow is a big one; with the hive queen trigger
--- killing it (not the last burrow) brings the queen
-motherNest = modoptions.chicken_mothernest ~= nil and Spring.Utilities.tobool(modoptions.chicken_mothernest)
+-- Mother Nest: the first burrow. Killing it brings the queen; while it lives it
+-- sends out builders that make the other burrows.
 motherNestHealthMult = 15
 motherNestWaveMult = 3
-motherNestCreepMult = 1.5
-creepMetalBuildTime = 45	-- seconds for a burrow to grow on a covered metal spot
-creepMetalPlayerDist = 400	-- no burrow starts while player units are this close to the spot
-creepMetalSpotDist = 120	-- a spot with a burrow (or a growing one) this close is taken
--- Creep Growth "night" (day and night, like Rise to Ruins): burrows grow on
--- covered metal as with "metal", but the creep is a grid of cells that spreads
--- unevenly and only at night, stays after its burrow dies and is cleansed by
--- day where your ground units stand. Waves only come at night, chickens also
--- crawl out of the creep itself, and at dawn chickens on the creep go back
--- into it (elites stay).
-dayLength = (tonumber(modoptions.chicken_daylength) or 4)*60
-nightLength = (tonumber(modoptions.chicken_nightlength) or 3)*60
-nightSpawnInterval = 30		-- seconds between packs crawling out of the creep at night
-nightSpawnCellsPerChicken = 20	-- pack size = creep cells / this
-nightSpawnMax = 120			-- chickens per pack at most
--- in "night" the creep, not the burrow count, sets how hard the nights are
-creepWaveCells = 800		-- waves get +100% for every this many creep cells past the first
-creepTechPerCell = 0.25		-- seconds of chicken tech per creep cell
-creepTechMax = 900			-- at most this many seconds
-cleanseRadius = 160			-- by day your ground units cleanse creep edge cells this close
-cleanseChance = 0.25		-- per cell and second
+motherNestScale = 1.8			-- model size
+motherNestDelay = 20			-- seconds after the game start
+queenAfterNest = 45				-- seconds from the Mother Nest's death to the queen
 
--- Night themes ("night"): each night has a theme, announced the day before and
--- weighted against your army; every bloodMoonEvery-th night (and the queen's
--- night) is a Blood Moon where every wave is elite
-nightThemes = modoptions.chicken_nightthemes == nil or Spring.Utilities.tobool(modoptions.chicken_nightthemes)
-bloodMoonEvery = tonumber(modoptions.chicken_bloodmoon) or 4
-themeTechAhead = 2*60		-- theme chickens may come this many seconds before their usual time
-themeWeightMax = 10		-- theme pools: a chicken's weight grows 1 per minute since it unlocked, up to this
-techAheadMax = 6*60		-- "night" and army scaling: chickens are never more than this far ahead of the clock
-nightThemeDefs = {
-	siege = {name = "Siege Night", desc = "artillery chickens: your turrets will not hold alone",
-		pool = {"chickens", "chickenr", "chickenwurm", "chicken_sporeshooter", "chickenblobber"}, sizeMult = 1},
-	air = {name = "Night of Wings", desc = "flyers: build anti-air",
-		pool = {"chicken_pigeon", "chicken_roc", "chickenf", "chicken_blimpy"}, sizeMult = 1},
-	swarm = {name = "Swarm Night", desc = "a horde of fast chickens: hold your lines",
-		pool = {"chicken", "chickena", "chickenc"}, sizeMult = 1.5},
-	bloodmoon = {name = "Blood Moon", desc = "every wave is elite", sizeMult = 1},
-}
--- metal spot burrows ("metal", "night"): they grow underground (no damage);
--- only your units standing next to one stop it, and after burrowBlockTime
--- seconds it collapses. A spot whose burrow died or collapsed is burned.
-burrowBlockTime = 8
-burnedSpotTime = 240
-queenEscortSquads = 10		-- "night": the queen's elite escort, squads per player
-
--- Burrow spawn interval multiplier (> 1: burrows appear less often)
-burrowRateMult = tonumber(modoptions.chicken_burrowrate) or 1
-
--- Burrows only on free metal spots; fewer burrows, so each is stronger
-burrowMetal = Spring.Utilities.tobool(modoptions.chicken_burrowmetal)
-metalBurrowHealthMult = 3
-metalBurrowWaveMult = 2		-- chickens per burrow and wave
-metalBurrowSpawnMult = 2	-- burrows appear this many times less often, so there are about half as many
-
--- Burrow builders: after the first burrow, new burrows are only made by a
--- builder chicken that walks out of a burrow and morphs into a new one
-burrowBuilders = Spring.Utilities.tobool(modoptions.chicken_burrowbuilders)
+-- builders: every wave the Mother Nest sends one per player. Each one is meant
+-- for the player with the fewest burrows facing them and walks to a spot away
+-- from the players, where it digs in as a new burrow.
 builderName = "chicken_drone"
 builderHealthMult = 6
-builderTimeout = 180		-- seconds; then it digs in where it stands (or picks a new spot)
+builderTimeout = 180			-- seconds; then it digs in where it stands
 builderArriveDist = 120
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
+burrowsPerPlayerStart = 1		-- burrows facing each player (besides the Mother Nest) ...
+burrowsPerPlayerEvery = 240		-- ... +1 every this many seconds ...
+burrowsPerPlayerMax = 6			-- ... up to this
+builderMaxDistance = 2500		-- builders prefer spots this far from the players (or less)
+burrowSpacing = 500				-- new burrows at least this far from other burrows
+
+-- creep: a fixed field around every burrow (it does not spread). Chickens are
+-- faster and tougher on it, your units slower, and you cannot build on it.
+creepCell = 64					-- elmos per grid cell (4x4 building mask tiles)
+creepRadius = 600
+creepNestRadius = 900
+creepCoreRadius = 160			-- the grid never cleans this close to a burrow
+creepChickenSpeed = 1.25
+creepChickenArmor = 0.75		-- damage taken by chickens on creep
+creepPlayerSpeed = 0.75
+
+-- the energy grid cleans the creep in its range (pylon range of every
+-- connected building) when the grid has at least gridMinEnergy energy; it
+-- cleans gridEnergy/gridEnergyPerCell cells per second, nearest first
+gridMinEnergy = 20
+gridEnergyPerCell = 20

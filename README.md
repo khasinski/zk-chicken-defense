@@ -1,38 +1,31 @@
 # Zero-K Chicken Defense
 
-A mutator for [Zero-K](https://zero-k.info) that reworks the chicken mode for defensive co-op play:
+A mutator for [Zero-K](https://zero-k.info) that reworks the chicken mode. It has no options of its own: add a chicken bot and play.
 
-- burrows spawn only in a chosen zone (start box 2, the far side of the map, or anywhere as in the original), with no penalty for turtling;
-- waves come less often but are bigger, the next wave's composition is previewed, and every 5th wave is elite;
-- optional wave scaling with the value of your army (`chicken_armyscale`), with chickens picked to counter what you build;
-- six queen types (Classic, Brood Mother, Twin Queens, Burrowing Queen, Siege Queen, Sky Queen) that enrage at 66% and 33% health and get health scaled to your army; random, fixed, or adaptive (picked against the weak spot of your army);
-- optional growing hive (burrows spread from one nest towards you), burrows only on free metal spots, builder chickens that carry the hive forward, and a queen that comes when you destroy the hive instead of on a timer;
-- optional creep (Burrow Zone: Creep): a living field that grows around every burrow, new burrows appear only on it, players cannot build on it (extractors included), chickens run faster on it, and it recedes when its burrow dies. With Creep Growth "Metal Spots" there is no burrow timer: every free metal spot the creep covers grows a new burrow, and the creep speed (scaled by difficulty and player count) sets the pace.
-- optional day and night (Creep Growth "Day and Night", inspired by Rise to Ruins): the creep spreads unevenly and only at night, stays after its burrow dies and is cleansed by day around your ground units; waves come only at night, chickens also crawl out of the creep at night, and at dawn the ones on the creep go back into it;
-- optional Mother Nest: the first burrow is a big one (15x health, 3x waves, wider creep); with the hive queen trigger, killing it brings the queen.
+- **Mother Nest**: the first burrow, far from the players, with a bigger model, 15x health and 3x waves. Destroying it brings the queen (45 s later, where the nest stood); the queen no longer comes on a timer.
+- **Builder chickens**: no burrow timer. Every wave the Mother Nest sends one builder per player. Each one is meant for the player with the fewest burrows facing them, walks to a spot as far from the players as allowed and digs in as a new burrow. Burrows per player: 1 at the start, +1 every 4 minutes, at most 6.
+- **Creep**: a fixed field around every burrow (radius 600, 900 around the nest). It does not spread; it marks the burrows and goes away with them. No building on it; chickens on it are 25% faster and take 25% less damage, your units are 25% slower.
+- **The energy grid cleans the creep**: a grid with at least 20 energy cleans creep within the pylon range of its buildings, one 64x64 cell per second per 20 energy, nearest first.
+- **Elite waves**: every 5th wave has 3x health, 1.5x attack speed and 1.25x move speed.
 
-Requires the game `Zero-K v1.14.10.3` and engine `2026.07.04`. All options are described in `ModOptions.lua` (section "Chicken Defense additions").
+Everything else is the original Zero-K chicken mode. Requires the game `Zero-K v1.14.12.4` and engine `2026.11.08`. Versions up to v0.7.3 (zones, hive, day and night, night themes, army scaling, queen types, many options) are in the git history.
 
 ## Layout
 
 ```
 zk-chicken-defense.sdd/        the mod as a directory (the engine reads it directly)
-  modinfo.lua                  name and version; depends on Zero-K v1.14.10.3
-  ModOptions.lua               battle options (copy of Zero-K's + our chicken_* options)
-  LuaAI.lua                    list of Chicken bots
-  LuaRules/Configs/spawn_defs.lua      wave, queen and scaling settings
-  LuaRules/Gadgets/unit_spawner.lua    chicken logic (synced!)
-  LuaRules/Gadgets/game_sudden_death.lua
-  LuaUI/Widgets/gui_chili_chicken.lua          chicken panel
-  LuaUI/Widgets/gui_chicken_wave_preview.lua   burrow zone, queen marker, ELITE labels
-  LuaUI/Widgets/gui_chicken_creep.lua          draws the creep (GLSL shader on a ground mesh) and its minimap overlay
-  LuaUI/Widgets/gui_chicken_daynight.lua       darkens the screen at night
+  modinfo.lua                  name and version; depends on Zero-K v1.14.12.4
+  LuaRules/Configs/spawn_defs.lua      Zero-K's settings + ours at the end
+  LuaRules/Gadgets/unit_spawner.lua    chicken logic (synced!): Zero-K's + the "Chicken Defense" block
+  LuaUI/Widgets/gui_chili_chicken.lua  chicken panel (Mother Nest / queen status, elite waves)
+  LuaUI/Widgets/gui_chicken_labels.lua MOTHER NEST / ELITE / BUILDER labels, map marker on the nest
+  LuaUI/Widgets/gui_chicken_creep.lua  draws the creep (GLSL shader on a ground mesh) and its minimap overlay
 build.sh                       packs the mod into dist/zk-chicken-defense-<version>.sdz
 sdp_extract.py                 extracts files from a Zero-K rapid package (to compare with the originals)
 ```
 
 Files in `zk-chicken-defense.sdd` override the Zero-K files with the same path. The originals are in
-[ZeroK-RTS/Zero-K](https://github.com/ZeroK-RTS/Zero-K) (version v1.14.10.3); compare against them when making changes.
+[ZeroK-RTS/Zero-K](https://github.com/ZeroK-RTS/Zero-K) (version v1.14.12.4); compare against them when making changes.
 
 ## Testing changes
 

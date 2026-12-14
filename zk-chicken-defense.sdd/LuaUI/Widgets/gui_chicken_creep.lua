@@ -1,7 +1,7 @@
 function widget:GetInfo()
 	return {
 		name      = "Chicken Creep",
-		desc      = "Chicken Defense: draws the creep field around chicken burrows (Burrow Zone: Creep).",
+		desc      = "Chicken Defense: draws the creep field around chicken burrows.",
 		author    = "Chicken Defense mod",
 		date      = "2026",
 		license   = "GNU GPL, v2 or later",
@@ -97,7 +97,9 @@ void main() {
 		float r = src[i*4 + 2];
 		float d = length(p - c);
 		field = max(field, r - d);
-		if (src[i*4 + 3] >= 0.0) {
+		if (src[i*4 + 3] >= 0.5) {
+			nest = max(nest, 1.6*exp(-d/260.0));	// Mother Nest
+		} else if (src[i*4 + 3] >= 0.0) {
 			nest = max(nest, exp(-d/140.0));
 		}
 	}
@@ -273,18 +275,11 @@ local function UpdateMesh()
 end
 
 function widget:Initialize()
-	if Spring.GetModOptions().chicken_burrowzone ~= "creep" then
+	if not Spring.GetGameRulesParam("chicken_creep_cell") then
 		widgetHandler:RemoveWidget(self)
 		return
 	end
-	maxRadius = tonumber(Spring.GetModOptions().chicken_creepradius) or 700
-	gridMode = Spring.GetModOptions().chicken_creepgrowth == "night"
-	local mother = Spring.GetModOptions().chicken_mothernest and Spring.Utilities.tobool(Spring.GetModOptions().chicken_mothernest)
-	if Spring.GetModOptions().chicken_creepgrowth == "metal" then
-		maxRadius = 2*maxRadius -- the creep may spread further while it has no metal to take
-	elseif mother then
-		maxRadius = 1.5*maxRadius -- the Mother Nest spreads further
-	end
+	gridMode = true
 	if gl.CreateShader then
 		shader = gl.CreateShader({vertex = vertexShader, fragment = fragmentShader, uniformInt = {creepTex = 0}})
 		if shader then
