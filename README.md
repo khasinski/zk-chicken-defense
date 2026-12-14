@@ -4,8 +4,8 @@ A mutator for [Zero-K](https://zero-k.info) that reworks the chicken mode. It ha
 
 - **Mother Nest**: the first burrow, far from the players, with a bigger model, 15x health and 3x waves. Destroying it brings the queen (45 s later, where the nest stood); the queen no longer comes on a timer.
 - **Builder chickens**: no burrow timer. Every wave the Mother Nest sends one builder per player. Each one is meant for the player with the fewest burrows facing them, walks to a spot as far from the players as allowed and digs in as a new burrow. Burrows per player: 1 at the start, +1 every 4 minutes, at most 6.
-- **Creep**: a fixed field around every burrow (radius 600, 900 around the nest). It does not spread; it marks the burrows and goes away with them. No building on it; chickens on it are 25% faster and take 25% less damage, your units are 25% slower.
-- **The energy grid cleans the creep**: a grid with at least 20 energy cleans creep within the pylon range of its buildings, one 64x64 cell per second per 20 energy, nearest first.
+- **Creep**: a fixed field around every burrow (radius 600, 900 around the nest). It does not spread, and it stays when its burrow dies: only the energy grid removes it. No building on it; chickens on it are 25% faster and take 25% less damage, your units are 25% slower.
+- **The energy grid cleans the creep**: a grid with at least 20 energy cleans creep within the pylon range of its buildings, one 64x64 cell per second per 20 energy, nearest first. The core around a living burrow (its inner part) cannot be cleaned; creep left by a dead burrow can be cleaned completely.
 - **Elite waves**: every 5th wave has 3x health, 1.5x attack speed and 1.25x move speed.
 - **Panel**: countdown to the next wave, its chickens shown 30 s ahead (ELITE marked), builders on the way, and a warning when the Mother Nest dies.
 

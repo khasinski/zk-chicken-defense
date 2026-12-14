@@ -126,6 +126,7 @@ local data = {
 	creepCover = {},	-- cell -> number of burrows covering it
 	creepOn = {},		-- cell -> true while it is creep
 	cleansed = {},		-- cell -> true once the energy grid cleaned it
+	deadCreep = {},		-- creep discs of dead burrows: it stays until the grid cleans it
 	onCreep = {},
 }
 
@@ -642,7 +643,8 @@ local function SetCellMask(i, creep)
 	end
 end
 
--- a cell is creep while a burrow covers it and the grid has not cleaned it
+-- a cell is creep while a burrow (alive or dead) covers it and the grid has
+-- not cleaned it
 local function RefreshCell(i)
 	local on = (data.creepCover[i] or 0) > 0 and not data.cleansed[i]
 	if on ~= (data.creepOn[i] or false) then
@@ -665,15 +667,19 @@ local function AddBurrowCreep(unitID, r)
 	end)
 end
 
+-- a dead burrow leaves its creep behind: only the energy grid removes it
 local function RemoveBurrowCreep(c)
+	data.deadCreep[#data.deadCreep + 1] = c
+end
+
+local function HasCreepLeft(c)
+	local left = false
 	ForCellsInRadius(c.x, c.z, c.r, function(i)
-		local n = (data.creepCover[i] or 0) - 1
-		data.creepCover[i] = (n > 0) and n or nil
-		if n <= 0 then
-			data.cleansed[i] = nil
+		if data.creepOn[i] then
+			left = true
 		end
-		RefreshCell(i)
 	end)
+	return left
 end
 
 -- run lengths of the grid row by row, starting with a run of clean cells
@@ -757,6 +763,17 @@ local function GridCleanse()
 		if b.creep then
 			cores[#cores + 1] = b.creep
 			discs[#discs + 1] = b.creep
+		end
+	end
+	-- creep left by dead burrows: no protected core, forgotten once cleaned
+	local k = 1
+	while data.deadCreep[k] do
+		local c = data.deadCreep[k]
+		if HasCreepLeft(c) then
+			discs[#discs + 1] = c
+			k = k + 1
+		else
+			table.remove(data.deadCreep, k)
 		end
 	end
 	-- pylons by grid

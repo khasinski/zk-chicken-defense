@@ -247,7 +247,7 @@ local function UpdateAnger()
 		angerString = "Mother Nest: coming"
 	end
 	label_anger:SetCaption(angerString)
-	label_anger.tooltip = "Destroy the Mother Nest to bring the queen. While it lives, every wave it sends a builder chicken per player to make a new burrow: kill them on the way. Your energy grid (at least 20 energy) cleans the creep in its pylon range."
+	label_anger.tooltip = "Destroy the Mother Nest to bring the queen. While it lives, every wave it sends a builder chicken per player to make a new burrow: kill them on the way. Creep stays after its burrow dies: only your energy grid (at least 20 energy) cleans it, within its pylon range."
 end
 
 -- Chicken Defense: countdown to the next wave and its chickens
