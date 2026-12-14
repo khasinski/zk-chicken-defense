@@ -239,6 +239,10 @@ local function UpdateAnger()
 	local angerString
 	if queenAt and curTime >= queenAt then
 		angerString = "\255\255\80\80Queen: kill her to win\008"
+		local mult = Spring.GetGameRulesParam("chicken_queen_armymult")
+		if mult and mult > 1.05 then
+			angerString = angerString .. (" (%.1fx health from your army)"):format(mult)
+		end
 	elseif queenAt then
 		angerString = "\255\255\80\80Queen in " .. FormatTime(queenAt - curTime) .. "\008"
 	elseif nestHP >= 0 then
@@ -247,7 +251,7 @@ local function UpdateAnger()
 		angerString = "Mother Nest: coming"
 	end
 	label_anger:SetCaption(angerString)
-	label_anger.tooltip = "Destroy the Mother Nest to bring the queen. While it lives, every wave it sends a builder chicken per player to make a new burrow: kill them on the way. Creep stays after its burrow dies: only your energy grid (at least 20 energy) cleans it, within its pylon range."
+	label_anger.tooltip = "Destroy the Mother Nest to bring the queen. While it lives, every wave it sends a builder chicken per player to make a new burrow: kill them on the way. The queen gets at least " .. (queenArmyHP or 5) .. " health per metal of your combat units (up to " .. (queenArmyHPMax or 10) .. "x her normal health). Creep stays after its burrow dies: only your energy grid (at least 20 energy) cleans it, within its pylon range."
 end
 
 -- Chicken Defense: countdown to the next wave and its chickens
@@ -413,6 +417,9 @@ function ChickenEvent(chickenEventArgs)
 		waveMessage    = {}
 		waveMessage[1] = "\255\255\80\80The Mother Nest is destroyed!"
 		waveMessage[2] = "The queen comes in " .. (chickenEventArgs[1] or 45) .. " seconds"
+		if chickenEventArgs[2] and chickenEventArgs[2] > 1.05 then
+			waveMessage[3] = ("Your army makes her stronger: about %.1fx health"):format(chickenEventArgs[2])
+		end
 		waveTime = Spring.GetTimer()
 	elseif (chickenEventArgs.type == "queen") then
 		waveMessage    = {}

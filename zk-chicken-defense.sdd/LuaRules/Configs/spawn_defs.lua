@@ -380,6 +380,13 @@ eliteMoveMult = 1.25
 -- the next wave's chickens are rolled this many seconds before it and shown in the panel
 wavePreviewTime = 30
 
+-- the queen gets at least queenArmyHP health per metal of the players' combat
+-- value (finished units and turrets with a weapon, averaged over armySmoothing
+-- seconds), at most queenArmyHPMax times her normal health
+queenArmyHP = 5
+queenArmyHPMax = 10
+armySmoothing = 60
+
 -- Mother Nest: the first burrow. Killing it brings the queen; while it lives it
 -- sends out builders that make the other burrows.
 motherNestHealthMult = 15

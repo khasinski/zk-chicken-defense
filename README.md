@@ -7,6 +7,7 @@ A mutator for [Zero-K](https://zero-k.info) that reworks the chicken mode. It ha
 - **Creep**: a fixed field around every burrow (radius 600, 900 around the nest). It does not spread, and it stays when its burrow dies: only the energy grid removes it. No building on it; chickens on it are 25% faster and take 25% less damage, your units are 25% slower.
 - **The energy grid cleans the creep**: a grid with at least 20 energy cleans creep within the pylon range of its buildings, one 64x64 cell per second per 20 energy, nearest first. The core around a living burrow (its inner part) cannot be cleaned; creep left by a dead burrow can be cleaned completely.
 - **Elite waves**: every 5th wave has 3x health, 1.5x attack speed and 1.25x move speed.
+- **Queen vs your army**: the queen gets at least 5 health per metal of your combat units (finished units and turrets with a weapon, averaged over 60 s), up to 10x her normal health, so a big army does not kill her in seconds.
 - **Panel**: countdown to the next wave, its chickens shown 30 s ahead (ELITE marked), builders on the way, and a warning when the Mother Nest dies.
 
 Everything else is the original Zero-K chicken mode. Requires the game `Zero-K v1.14.12.5` and engine `2026.11.08`. Versions up to v0.7.3 (zones, hive, day and night, night themes, army scaling, queen types, many options) are in the git history.

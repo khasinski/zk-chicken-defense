@@ -126,7 +126,8 @@ local data = {
 	creepCover = {},	-- cell -> number of burrows covering it
 	creepOn = {},		-- cell -> true while it is creep
 	cleansed = {},		-- cell -> true once the energy grid cleaned it
-	deadCreep = {},		-- creep discs of dead burrows: it stays until the grid cleans it
+	deadCreep = {},
+	armyValue = 0,		-- players' combat value in metal, averaged		-- creep discs of dead burrows: it stays until the grid cleans it
 	onCreep = {},
 }
 
@@ -1367,6 +1368,50 @@ local function SetMorphFrame()
 	Spring.Echo("Next morph in: " .. math.ceil((data.morphFrame - spGetGameFrame())/30) .. " seconds")
 end
 
+--------------------------------------------------------------------------------
+-- Chicken Defense: army value of the human teams, for the queen's health.
+-- Counts finished units and turrets that have a weapon. Economy, builders
+-- without weapons, Badger mines, terraform and drones are left out.
+
+local combatValue = {}
+for i = 1, #UnitDefs do
+	local ud = UnitDefs[i]
+	local n = ud.name
+	if #ud.weapons > 0 and n ~= "wolverine_mine" and n ~= "terraunit" and n ~= burrowName
+			and not n:find("^drone") and not n:find("^chicken") then
+		combatValue[i] = ud.metalCost or 0
+	end
+end
+
+-- once a second
+local function UpdateArmyValue()
+	local total = 0
+	for teamID in pairs(humanTeams) do
+		local units = spGetTeamUnits(teamID)
+		for i = 1, #units do
+			local unitID = units[i]
+			local v = combatValue[spGetUnitDefID(unitID)]
+			if v then
+				local _, _, _, _, build = Spring.GetUnitHealth(unitID)
+				if build and build >= 1 then
+					total = total + v
+				end
+			end
+		end
+	end
+	data.armyValue = data.armyValue + (total - data.armyValue)/armySmoothing
+	Spring.SetGameRulesParam("chicken_army_value", math.floor(data.armyValue))
+end
+
+-- how many times the normal queen health the players' army gives her
+local function QueenArmyMult(healthMod)
+	if queenArmyHP <= 0 then
+		return 1
+	end
+	local normalHealth = UnitDefNames[queenName].health*healthMod
+	return math.max(1, math.min(data.armyValue*queenArmyHP/normalHealth, queenArmyHPMax))
+end
+
 local function SpawnQueen()
 	local x, y, z
 	local tries = 0
@@ -1393,6 +1438,10 @@ local function SpawnQueen()
 	until (blocking == 2 or tries > maxTries) end
 	
 	queenHealthMod = queenHealthMod * (0.5*(data.queenTime/baseQueenTime) + 0.5) * ((playerCount/2) + 0.5)
+	local armyMult = QueenArmyMult(queenHealthMod)
+	queenHealthMod = queenHealthMod*armyMult
+	Spring.SetGameRulesParam("chicken_queen_armymult", armyMult)
+	echo(("Chicken Defense: the queen arrives, %.1fx health for an army of %d metal"):format(armyMult, data.armyValue))
 	
 	if queenMorphName ~= '' then SetMorphFrame() end
 	return spCreateUnit(queenName, x, y, z, "n", chickenTeamID)
@@ -1771,6 +1820,7 @@ function gadget:GameFrame(n)
 			SpawnNest()
 		end
 		UpdateBuilders(n)
+		UpdateArmyValue()
 		GridCleanse()
 		UpdateCreepEffects()
 		PublishGrid()
@@ -1872,7 +1922,8 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 		if not data.queenAt and not data.endgame then
 			data.queenAt = spGetGameSeconds() + queenAfterNest
 			Spring.SetGameRulesParam("chicken_queen_at", data.queenAt)
-			_G.chickenEventArgs = {type = "queenWarn", queenAfterNest}
+			local est = QueenArmyMult(queenHealthMod * (0.5*(data.queenTime/baseQueenTime) + 0.5) * ((playerCount/2) + 0.5))
+			_G.chickenEventArgs = {type = "queenWarn", queenAfterNest, est}
 			SendToUnsynced("ChickenEvent")
 			_G.chickenEventArgs = nil
 		end
