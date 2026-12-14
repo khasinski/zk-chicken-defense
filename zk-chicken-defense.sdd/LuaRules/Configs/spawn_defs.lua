@@ -377,6 +377,9 @@ eliteHealthMult = 3
 eliteReloadMult = 1.5
 eliteMoveMult = 1.25
 
+-- the next wave's chickens are rolled this many seconds before it and shown in the panel
+wavePreviewTime = 30
+
 -- Mother Nest: the first burrow. Killing it brings the queen; while it lives it
 -- sends out builders that make the other burrows.
 motherNestHealthMult = 15

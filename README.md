@@ -7,6 +7,7 @@ A mutator for [Zero-K](https://zero-k.info) that reworks the chicken mode. It ha
 - **Creep**: a fixed field around every burrow (radius 600, 900 around the nest). It does not spread; it marks the burrows and goes away with them. No building on it; chickens on it are 25% faster and take 25% less damage, your units are 25% slower.
 - **The energy grid cleans the creep**: a grid with at least 20 energy cleans creep within the pylon range of its buildings, one 64x64 cell per second per 20 energy, nearest first.
 - **Elite waves**: every 5th wave has 3x health, 1.5x attack speed and 1.25x move speed.
+- **Panel**: countdown to the next wave, its chickens shown 30 s ahead (ELITE marked), builders on the way, and a warning when the Mother Nest dies.
 
 Everything else is the original Zero-K chicken mode. Requires the game `Zero-K v1.14.12.5` and engine `2026.11.08`. Versions up to v0.7.3 (zones, hive, day and night, night themes, army scaling, queen types, many options) are in the git history.
 
@@ -17,7 +18,7 @@ zk-chicken-defense.sdd/        the mod as a directory (the engine reads it direc
   modinfo.lua                  name and version; depends on Zero-K v1.14.12.5
   LuaRules/Configs/spawn_defs.lua      Zero-K's settings + ours at the end
   LuaRules/Gadgets/unit_spawner.lua    chicken logic (synced!): Zero-K's + the "Chicken Defense" block
-  LuaUI/Widgets/gui_chili_chicken.lua  chicken panel (Mother Nest / queen status, elite waves)
+  LuaUI/Widgets/gui_chili_chicken.lua  chicken panel (Mother Nest / queen status, next wave preview, elite waves)
   LuaUI/Widgets/gui_chicken_labels.lua MOTHER NEST / ELITE / BUILDER labels, map marker on the nest
   LuaUI/Widgets/gui_chicken_creep.lua  draws the creep (GLSL shader on a ground mesh) and its minimap overlay
 build.sh                       packs the mod into dist/zk-chicken-defense-<version>.sdz

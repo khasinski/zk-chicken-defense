@@ -1499,7 +1499,15 @@ local function Wave()
 	--echo(burrowCount .. " burrows have reduced tech time by " .. math.ceil(timeReduction) .. " seconds")
 	--echo("Lifetime tech time reduction: " .. math.ceil(data.totalTechAccel) .. " seconds")
 	
-	local chicken1Name, chicken2Name = ChooseChicken(chickenTypes, true)
+	-- Chicken Defense: the wave announced in the panel
+	local chicken1Name, chicken2Name
+	if data.nextWave then
+		chicken1Name, chicken2Name = data.nextWave[1], data.nextWave[2]
+		data.nextWave = nil
+	else
+		chicken1Name, chicken2Name = ChooseChicken(chickenTypes, true)
+	end
+	Spring.SetGameRulesParam("chicken_next_frame", -1)
 	local turret = ChooseChicken(defenders)
 	local support = ChooseChicken(supporters, true)
 	local squadNumber = (t*timeSpawnBonus+waveSizeMult) * (baseWaveSize + math.min(math.max(data.humanAggro*humanAggroWaveFactor, 0), humanAggroWaveMax)	+ burrowCount*burrowWaveSize) / math.max(burrowCount, 1)
@@ -1709,8 +1717,17 @@ function gadget:GameStart()
 end
 
 function gadget:GameFrame(n)
-	--if ((n+19 - gracePeriod*30) % (30 * chickenSpawnRate) < 0.1) and (n - gracePeriod*30 > 0) then
-	--if data.waveSchedule[n] then
+	-- Chicken Defense: roll the next wave early and show it in the panel
+	if (not data.nextWave) and (not data.victory) and n > data.waveSchedule - wavePreviewTime*30 and n <= data.waveSchedule
+			and not Spring.IsGameOver() then
+		local c1, c2 = ChooseChicken(chickenTypes, true)
+		if c1 then
+			data.nextWave = {c1, c2 or c1}
+			Spring.SetGameRulesParam("chicken_next_1", c1)
+			Spring.SetGameRulesParam("chicken_next_2", c2 or c1)
+			Spring.SetGameRulesParam("chicken_next_frame", data.waveSchedule)
+		end
+	end
 	if n > data.waveSchedule then
 		--data.waveSchedule[n + (30 * chickenSpawnRate)] = true
 		data.waveSchedule = n + (30 * chickenSpawnRate)
@@ -1838,6 +1855,9 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 		if not data.queenAt and not data.endgame then
 			data.queenAt = spGetGameSeconds() + queenAfterNest
 			Spring.SetGameRulesParam("chicken_queen_at", data.queenAt)
+			_G.chickenEventArgs = {type = "queenWarn", queenAfterNest}
+			SendToUnsynced("ChickenEvent")
+			_G.chickenEventArgs = nil
 		end
 		Spring.SetGameRulesParam("chicken_mothernest", -1)
 		echo("Chicken Defense: the Mother Nest is destroyed! The queen comes in " .. queenAfterNest .. " seconds.")
@@ -2010,6 +2030,7 @@ function gadget:Initialize()
 	Spring.SetGameRulesParam("chicken_creep_nz", CREEP_NZ)
 	Spring.SetGameRulesParam("chicken_creep_cell", creepCell)
 	Spring.SetGameRulesParam("chicken_mothernest_hp", -1)
+	Spring.SetGameRulesParam("chicken_next_frame", -1)
 	Spring.SetGameRulesParam("chicken_elite_every", eliteEvery)
 
 	for unitName in pairs(chickenTypes) do

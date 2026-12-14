@@ -198,8 +198,9 @@ local function WriteTooltipsOnce()
 	local regressTime = GetDifficultyValue('burrowRegressTime')/gameInfo.malus
 	--tooltipAnger = "Each burrow killed reduces time remaining by ".. ("%.1f"):format(GetDifficultyValue('burrowQueenTime')/gameInfo.malus) .." seconds"
 	tooltipBurrowRespawn = "When killed, each burrow has a ".. math.floor(GetDifficultyValue('burrowRespawnChance')*100) .."% chance of respawning"
-	label_aggro.tooltip = "Each burrow killed increases aggression rating by "..("%.1f"):format(GetDifficultyValue('humanAggroPerBurrow')/gameInfo.malus).."\n"..
-		"Aggression rating decreases by "..("%.2f"):format(GetDifficultyValue('humanAggroDecay')).." per wave"
+	label_aggro.tooltip = "Chickens spawn every ".. GetDifficultyValue('chickenSpawnRate') .." seconds. The next wave's chickens are shown " .. (wavePreviewTime or 30) .. " s before it." ..
+		"\nEvery " .. (eliteEvery or 5) .. ". wave is an elite wave: " .. (eliteHealthMult or 3) .. "x health, " ..
+		math.floor(((eliteReloadMult or 1.5) - 1)*100 + 0.5) .. "% faster attacks, " .. math.floor(((eliteMoveMult or 1.25) - 1)*100 + 0.5) .. "% faster movement"
 	tooltipBurrowTech = "Each burrow killed reduces chicken tech progress by "..("%.1f"):format(regressTime).. " seconds"
 	tooltipBurrowTech2 = "Tech progress floor = " .. math.floor(GetDifficultyValue('techTimeFloorFactor')*100) .."% of game time"
 end
@@ -245,11 +246,40 @@ local function UpdateAnger()
 	else
 		angerString = "Mother Nest: coming"
 	end
-	if Spring.GetGameRulesParam("chicken_next_elite") == 1 then
-		angerString = angerString .. "  \255\255\60\40(next wave ELITE)\008"
-	end
 	label_anger:SetCaption(angerString)
 	label_anger.tooltip = "Destroy the Mother Nest to bring the queen. While it lives, every wave it sends a builder chicken per player to make a new burrow: kill them on the way. Your energy grid (at least 20 energy) cleans the creep in its pylon range."
+end
+
+-- Chicken Defense: countdown to the next wave and its chickens
+local function ShortName(chickenName)
+	local ud = chickenName and UnitDefNames[chickenName]
+	if not ud then
+		return "?"
+	end
+	return (chickenColorSet[chickenName] or "") .. Spring.Utilities.GetHumanName(ud) .. "\008"
+end
+
+local function UpdateNextWave()
+	if Spring.IsGameOver() then
+		label_aggro:SetCaption("")
+		return
+	end
+	local frame = Spring.GetGameFrame()
+	local elite = Spring.GetGameRulesParam("chicken_next_elite") == 1
+	local prefix = elite and "\255\255\60\40ELITE wave\008 in " or "Next wave in "
+	local previewFrame = Spring.GetGameRulesParam("chicken_next_frame") or -1
+	local waveFrame = Spring.GetGameRulesParam("chicken_wave_frame") or -1
+	local caption = ""
+	if previewFrame >= 0 then
+		local c1 = Spring.GetGameRulesParam("chicken_next_1")
+		local c2 = Spring.GetGameRulesParam("chicken_next_2")
+		local what = (c1 == c2) and ShortName(c1) or (ShortName(c1) .. " + " .. ShortName(c2))
+		caption = prefix .. math.max(0, math.ceil((previewFrame - frame)/30)) .. "s: " .. what
+	elseif waveFrame >= 0 then
+		local left = math.max(0, math.ceil((waveFrame - frame)/30))
+		caption = prefix .. ((left >= 60) and ("%d:%02d"):format(math.floor(left/60), left % 60) or (left .. "s"))
+	end
+	label_aggro:SetCaption(caption)
 end
 
 -- done every 2 seconds
@@ -261,7 +291,9 @@ local function UpdateRules()
 	-- write info
 	local chickenCount, chickenKills = GetCount("Count"), GetCount("Kills")
 	label_chickens:SetCaption("Chickens alive/killed : \255\0\255\0"..chickenCount.."\008/\255\255\0\0"..chickenKills)
-	label_burrows:SetCaption("Burrows alive/killed : \255\0\255\0"..gameInfo[roostName .. "Count"].."\008/\255\255\0\0"..gameInfo[roostName .. "Kills"])
+	local builders = Spring.GetGameRulesParam("chicken_builders") or 0
+	label_burrows:SetCaption("Burrows alive/killed : \255\0\255\0"..gameInfo[roostName .. "Count"].."\008/\255\255\0\0"..gameInfo[roostName .. "Kills"]
+		.. ((builders > 0) and ("\008 (+" .. builders .. " builder" .. (builders > 1 and "s" or "") .. ")") or ""))
 --[[?	if (gameInfo["humanAggro"] >=4) then
 		label_aggro:SetCaption("Player aggression rating: \255\0\255\0"..("%.3f"):format(gameInfo["humanAggro"]))
 	elseif (gameInfo["humanAggro"] < 4) and (gameInfo["humanAggro"] >= 2) then
@@ -277,8 +309,7 @@ local function UpdateRules()
 	elseif (gameInfo["humanAggro"] < -4) then
 		label_aggro:SetCaption("Player aggression rating: \255\255\0\0"..("%.3f"):format(gameInfo["humanAggro"]))
 	end]]--
-	label_aggro:SetCaption("Player aggression rating: "..GetColorAggression(gameInfo["humanAggro"])..("%.3f"):format(gameInfo["humanAggro"]))
-	
+
 	label_tech:SetCaption("Tech progress modifier : "..FormatTime(gameInfo["techAccel"]))
 	label_chickens.tooltip = "Chickens spawn every ".. GetDifficultyValue('chickenSpawnRate') .." seconds\n"..MakeChickenBreakdown()
 
@@ -377,6 +408,11 @@ function ChickenEvent(chickenEventArgs)
 	elseif (chickenEventArgs.type == "miniQueen") then
 		waveMessage    = {}
 		waveMessage[1] = "Here be dragons!"
+		waveTime = Spring.GetTimer()
+	elseif (chickenEventArgs.type == "queenWarn") then
+		waveMessage    = {}
+		waveMessage[1] = "\255\255\80\80The Mother Nest is destroyed!"
+		waveMessage[2] = "The queen comes in " .. (chickenEventArgs[1] or 45) .. " seconds"
 		waveTime = Spring.GetTimer()
 	elseif (chickenEventArgs.type == "queen") then
 		waveMessage    = {}
@@ -567,7 +603,10 @@ end
 function widget:GameFrame(n)
 	if (n%60< 1) then UpdateRules() end
 	-- every second for smoother countdown
-	if (n%30< 1) then UpdateAnger() end
+	if (n%30< 1) then
+		UpdateAnger()
+		UpdateNextWave()
+	end
 end
 
 --------------------------------------------------------------------------------
