@@ -407,6 +407,9 @@ burrowsPerPlayerEvery = 240		-- ... +1 every this many seconds ...
 burrowsPerPlayerMax = 6			-- ... up to this
 builderMaxDistance = 2500		-- builders prefer spots this far from the players (or less)
 burrowSpacing = 500				-- new burrows at least this far from other burrows
+builderAvoidRadius = 600		-- builders keep this far from the players' units ...
+builderPathStep = 200			-- ... checked along their way every this many elmos
+builderRerouteDelay = 5			-- seconds between route checks of one builder
 
 -- creep: a fixed field around every burrow (it does not spread). Chickens are
 -- faster and tougher on it, your units slower, and you cannot build on it.

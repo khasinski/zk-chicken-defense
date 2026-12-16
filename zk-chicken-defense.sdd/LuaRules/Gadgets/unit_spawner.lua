@@ -509,6 +509,22 @@ local function ChooseTarget(unitID)
 	return {spGetUnitPosition(targetID)}
 end
 
+-- a random unit of teamID (like ChooseTarget), nil if the team has none
+local function ChooseTeamTarget(teamID)
+	local units = spGetTeamUnits(teamID)
+	if not units[1] then
+		return
+	end
+	local targetID
+	for tries = 1, 20 do
+		targetID = units[random(1, #units)]
+		if not noTarget[UnitDefs[Spring.GetUnitDefID(targetID)].name] then
+			break
+		end
+	end
+	return {spGetUnitPosition(targetID)}
+end
+
 local function IsChickenTechAvailable(chickenName, chickenDef, time, techMod)
 	local currTech = time + techMod
 	local min = time * techTimeFloorFactor
@@ -922,11 +938,26 @@ local function IsGoodBurrowSpot(x, y, z)
 	return true
 end
 
+-- true if no player unit is within builderAvoidRadius of the straight line
+-- from (x1, z1) to (x2, z2): a builder taking it does not run into the players
+local function BuilderPathClear(x1, z1, x2, z2)
+	local dx, dz = x2 - x1, z2 - z1
+	local steps = math.max(1, math.ceil(math.sqrt(dx*dx + dz*dz)/builderPathStep))
+	for k = 0, steps do
+		local f = k/steps
+		if IsPlayerUnitNear(x1 + dx*f, z1 + dz*f, builderAvoidRadius) then
+			return false
+		end
+	end
+	return true
+end
+
 -- a spot for a new burrow facing teamID: between minBaseDistance and
 -- maxBaseDistance from the players, teamID the nearest of them, as far from
--- the players as possible. Any team if none fits.
-local function FindBuilderSpot(teamID)
-	local best, bestScore, any, anyScore
+-- the players as possible, reachable from (fromX, fromZ) without passing the
+-- players' units (so not behind their lines). Any team if none fits.
+local function FindBuilderSpot(teamID, fromX, fromZ)
+	local cands = {}
 	for k = 1, 80 do
 		local x = random(spawnSquare, Game.mapSizeX - spawnSquare)
 		local z = random(spawnSquare, Game.mapSizeZ - spawnSquare)
@@ -942,16 +973,23 @@ local function FindBuilderSpot(teamID)
 				end
 			end
 			if score > 0 then
-				if nearTeam == teamID and (not bestScore or score > bestScore) then
-					best, bestScore = {x, y, z}, score
-				end
-				if not anyScore or score > anyScore then
-					any, anyScore = {x, y, z}, score
-				end
+				cands[#cands + 1] = {x, y, z, score = score, mine = (nearTeam == teamID), k = k}
 			end
 		end
 	end
-	return best or any
+	-- best first: the target team's spots, then the score (k keeps it deterministic)
+	table.sort(cands, function(a, b)
+		if a.mine ~= b.mine then return a.mine end
+		if a.score ~= b.score then return a.score > b.score end
+		return a.k < b.k
+	end)
+	for c = 1, #cands do
+		local s = cands[c]
+		if (not fromX) or BuilderPathClear(fromX, fromZ, s[1], s[3]) then
+			return {s[1], s[2], s[3]}
+		end
+	end
+	return nil
 end
 
 -- the human team with the fewest burrows (and builders on the way) facing it
@@ -1002,7 +1040,7 @@ local function SpawnBuilder()
 	for _, b in pairs(data.builders) do
 		data.pendingSpots[#data.pendingSpots + 1] = {b.x, b.z}
 	end
-	local spot = FindBuilderSpot(teamID)
+	local spot = FindBuilderSpot(teamID, bx, bz)
 	if not spot then
 		return false
 	end
@@ -1017,7 +1055,7 @@ local function SpawnBuilder()
 	end
 	Spring.SetUnitRulesParam(unitID, "chicken_builder", 1, {inlos = true})
 	spGiveOrderToUnit(unitID, CMD.MOVE, spot, 0)
-	data.builders[unitID] = {x = spot[1], y = spot[2], z = spot[3], team = teamID, deadline = spGetGameFrame() + builderTimeout*30}
+	data.builders[unitID] = {x = spot[1], y = spot[2], z = spot[3], team = teamID, deadline = spGetGameFrame() + builderTimeout*30, nextCheck = 0}
 	data.chickenBirths[unitID] = nil -- builders do not die of old age
 	return true
 end
@@ -1043,12 +1081,32 @@ local function UpdateBuilders(n)
 				else
 					-- spot taken or players nearby: go somewhere else
 					data.pendingSpots = {}
-					local s = FindBuilderSpot(b.team)
+					local s = FindBuilderSpot(b.team, x, z)
 					if s then
 						b.x, b.y, b.z = s[1], s[2], s[3]
 						spGiveOrderToUnit(unitID, CMD.MOVE, s, 0)
 					end
 					b.deadline = n + builderTimeout*30
+				end
+			elseif n >= (b.nextCheck or 0) and not BuilderPathClear(x, z, b.x, b.z) then
+				-- the players are in the way (or right here): find a spot this
+				-- side of them, or fall back to the Mother Nest
+				b.nextCheck = n + builderRerouteDelay*30
+				data.pendingSpots = {}
+				for otherID, o in pairs(data.builders) do
+					if otherID ~= unitID then
+						data.pendingSpots[#data.pendingSpots + 1] = {o.x, o.z}
+					end
+				end
+				local s = FindBuilderSpot(b.team, x, z)
+				if s then
+					b.x, b.y, b.z = s[1], s[2], s[3]
+					spGiveOrderToUnit(unitID, CMD.MOVE, s, 0)
+				elseif data.motherNestID then
+					local nx, ny, nz = spGetUnitPosition(data.motherNestID)
+					if nx then
+						spGiveOrderToUnit(unitID, CMD.MOVE, {nx, ny, nz}, 0)
+					end
 				end
 			elseif not Spring.GetUnitCurrentCommand(unitID) then
 				spGiveOrderToUnit(unitID, CMD.MOVE, {b.x, b.y, b.z}, 0)
@@ -1098,7 +1156,7 @@ local function ScaleNest(unitID)
 	end)
 end
 
-local function SpawnChicken(burrowID, spawnNumber, chickenName, elite)
+local function SpawnChicken(burrowID, spawnNumber, chickenName, elite, targetLoc)
 	if Spring.IsGameOver() then return end
 	
 	local x, z
@@ -1116,6 +1174,7 @@ local function SpawnChicken(burrowID, spawnNumber, chickenName, elite)
 	local tx, ty, tz = spGetUnitPosition(data.burrows[burrowID].targetID)
 	tloc = {tx, ty, tz}
 	end
+	if targetLoc then tloc = targetLoc end
 
 	for i=1, spawnNumber do
 		repeat
@@ -1609,10 +1668,27 @@ local function Wave()
 	
  
 	
+	-- the Mother Nest splits its wave evenly between the players (other
+	-- burrows send theirs at the nearest player, which they were built to face)
+	local nestTargets = {}
+	for k = 1, #humanTeamsOrdered do
+		local tloc = ChooseTeamTarget(humanTeamsOrdered[k])
+		if tloc and tloc[1] then
+			nestTargets[#nestTargets + 1] = tloc
+		end
+	end
 	for burrowID in pairs(data.burrows) do
-		local mult = (burrowID == data.motherNestID) and motherNestWaveMult or 1
-		SpawnChicken(burrowID, chicken1Number*mult, chicken1Name, elite)
-		SpawnChicken(burrowID, chicken2Number*mult, chicken2Name, elite)
+		if burrowID == data.motherNestID and nestTargets[2] then
+			local parts = #nestTargets
+			for k = 1, parts do
+				SpawnChicken(burrowID, math.ceil(chicken1Number*motherNestWaveMult/parts), chicken1Name, elite, nestTargets[k])
+				SpawnChicken(burrowID, math.ceil(chicken2Number*motherNestWaveMult/parts), chicken2Name, elite, nestTargets[k])
+			end
+		else
+			local mult = (burrowID == data.motherNestID) and motherNestWaveMult or 1
+			SpawnChicken(burrowID, chicken1Number*mult, chicken1Name, elite)
+			SpawnChicken(burrowID, chicken2Number*mult, chicken2Name, elite)
+		end
 		
 		if spawnDef and not data.endgame then SpawnTurret(burrowID, turret) end
 		SpawnSupport(burrowID, support)
@@ -1818,6 +1894,14 @@ function gadget:GameFrame(n)
 		-- make the other burrows, and the queen comes when the nest dies.
 		if not data.nestSpawned and t >= motherNestDelay and not data.victory then
 			SpawnNest()
+		end
+		-- the first builders (one per player) leave as soon as the nest stands,
+		-- so every player has a burrow facing them before the first wave
+		if data.motherNestID and not data.firstBuilders then
+			data.firstBuilders = true
+			for i = 1, playerCount do
+				SpawnBuilder()
+			end
 		end
 		UpdateBuilders(n)
 		UpdateArmyValue()

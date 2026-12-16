@@ -2,7 +2,7 @@ return {
   name='Zero-K Chicken Defense',
   description='Zero-K chicken mode: Mother Nest, builder chickens, creep cleaned by your energy grid, elite waves.',
   shortname='ZKCD',
-  version='v0.8.3',
+  version='v0.8.4',
   mutator='1',
   game='Zero-K Chicken Defense',
   shortGame='ZKCD',
