@@ -9,7 +9,7 @@ spawnSquare				= 150	   -- size of the chicken spawn square centered on the burr
 spawnSquareIncrement	= 1		 -- square size increase for each unit spawned
 burrowName				= "roost"   -- burrow unit name
 maxBurrows				= 50
-techTimeMult = 0.5				-- every chicken type comes (and gets obsolete) twice as fast
+techTimeMult = 1				-- chicken types come as fast as in Zero-K (0.5 = twice as fast)
 minBaseDistance			= 700
 maxBaseDistance			= 3500
 maxAge					= 5*60	  -- chicken die at this age, seconds
@@ -375,6 +375,7 @@ end
 
 -- elite waves: every eliteEvery-th wave is tougher and faster
 eliteEvery = 5
+eliteFirst = 10				-- the first elite wave; then every eliteEvery-th
 eliteHealthMult = 3
 eliteReloadMult = 1.5
 eliteMoveMult = 1.25
@@ -415,7 +416,10 @@ builderRerouteDelay = 5			-- seconds between route checks of one builder
 
 -- waves from a Markov chain (LuaRules/Configs/chicken_markov.lua): every wave
 -- walks a new chain over the available chicken types, each visit is a portion
-markovPortionMult = 0.5			-- a portion is this x the old wave size of the type
+-- the walk decides what comes, not how much: the portions share the old wave
+-- size, x(1 + markovSizePerPortion x (portions - 1)), at most markovSizeMax
+markovSizePerPortion = 0.1
+markovSizeMax = 1.5
 markov = {
 	nextWeight = 2,				-- weight range of the next type ...
 	skipWeight = 1,				-- ... of skipping ahead ...
@@ -430,6 +434,11 @@ markov = {
 -- burrows grow with the minutes they live: health, size and strength (chickens
 -- per wave, damage of their anti-air) x (1 + burrowGrowthPerMinute x minutes)
 burrowGrowthPerMinute = 0.05
+
+-- killing a burrow pays: metal to the killer's team, and no builders come for
+-- that player for a while
+burrowBountyMetal = 300
+burrowBountyBuilderPause = 120	-- seconds
 
 -- creep: a fixed field around every burrow (it does not spread). Chickens are
 -- faster and tougher on it, your units slower, and you cannot build on it.

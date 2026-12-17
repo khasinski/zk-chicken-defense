@@ -120,6 +120,7 @@ local data = {
 	nestPos = nil,
 	queenAt = nil,		-- game second the queen comes (after the Mother Nest dies)
 	builders = {},		-- unitID -> {x, y, z, team, deadline}
+	builderPause = {},	-- teamID -> frame until which no builder comes for them
 	pendingSpots = {},
 	pylons = {},		-- unitID -> pylon range
 	gridBudget = {},
@@ -939,7 +940,7 @@ end
 
 -- Elite waves
 local function IsEliteWave(waveNumber)
-	return eliteEvery > 0 and waveNumber > 0 and waveNumber % eliteEvery == 0
+	return eliteEvery > 0 and waveNumber >= (eliteFirst or eliteEvery) and waveNumber % eliteEvery == 0
 end
 
 local function MakeElite(unitID)
@@ -1067,7 +1068,8 @@ local function PickBuilderTeam()
 	for k = 1, #humanTeamsOrdered do
 		local teamID = humanTeamsOrdered[k]
 		local n = count[teamID]
-		if n and n < cap and (not bestN or n < bestN) then
+		local paused = data.builderPause[teamID] and data.builderPause[teamID] > spGetGameFrame()
+		if n and n < cap and not paused and (not bestN or n < bestN) then
 			bestTeam, bestN = teamID, n
 		end
 	end
@@ -1723,10 +1725,11 @@ local function Wave()
 		Spring.Echo("Ramping up", oldNumber, squadNumber, t, rampUpTime)
 	end
 	
-	-- one portion of a type: markovPortionMult x the old wave size of that type
+	-- the portions share the old wave size (up to markovSizeMax x for long walks)
 	local spawned = {}
+	local waveSize = math.min(markovSizeMax, 1 + markovSizePerPortion*(#wave - 1))
 	local function Portion(name)
-		return markovPortionMult*squadNumber*chickenTypes[name].squadSize
+		return waveSize/#wave*squadNumber*chickenTypes[name].squadSize
 	end
 	local function Spawn(unitID, n, name, targetLoc)
 		if n > 0 then
@@ -2099,7 +2102,7 @@ function gadget:GameFrame(n)
 end
 
 
-function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
+function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam)
 	data.chickenBirths[unitID] = nil
 	data.builders[unitID] = nil
 	data.onCreep[unitID] = nil
@@ -2145,6 +2148,14 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 		end
 	end
 	if (data.burrows[unitID]) then
+		-- Chicken Defense: a bounty for the burrow
+		if attackerTeam and humanTeams[attackerTeam] and not data.victory then
+			Spring.AddTeamResource(attackerTeam, "metal", burrowBountyMetal)
+			data.builderPause[attackerTeam] = spGetGameFrame() + burrowBountyBuilderPause*30
+			local _, leader = Spring.GetTeamInfo(attackerTeam, false)
+			local name = leader and Spring.GetPlayerInfo(leader, false) or ("team " .. attackerTeam)
+			echo("Chicken Defense: " .. tostring(name) .. " destroyed a burrow: +" .. burrowBountyMetal .. " metal, no builders for them for " .. math.floor(burrowBountyBuilderPause/60) .. " min")
+		end
 		data.burrows[unitID] = nil
 		local count = 0
 		local burrowsOrdered = {}

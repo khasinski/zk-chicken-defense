@@ -197,9 +197,9 @@ local tooltipAnger, tooltipBurrowRespawn, tooltipBurrowTech, toolTIpBurrowTech2 
 local function WriteTooltipsOnce()
 	local regressTime = GetDifficultyValue('burrowRegressTime')/gameInfo.malus
 	--tooltipAnger = "Each burrow killed reduces time remaining by ".. ("%.1f"):format(GetDifficultyValue('burrowQueenTime')/gameInfo.malus) .." seconds"
-	tooltipBurrowRespawn = "Burrows grow as they live: +" .. math.floor((burrowGrowthPerMinute or 0.05)*100) .. "% health, size and chickens per minute."
+	tooltipBurrowRespawn = "A killed burrow pays " .. (burrowBountyMetal or 300) .. " metal to its killer, and no builders come for that player for " .. math.floor((burrowBountyBuilderPause or 120)/60) .. " min. Burrows grow as they live: +" .. math.floor((burrowGrowthPerMinute or 0.05)*100) .. "% health, size and chickens per minute."
 	label_aggro.tooltip = "Chickens spawn every ".. GetDifficultyValue('chickenSpawnRate') .." seconds. Every wave is a random walk over the chicken types available now (from the hardest to the easiest, with repeats and skips), so no two games are alike. The next wave's chickens are shown " .. (wavePreviewTime or 30) .. " s before it." ..
-		"\nEvery " .. (eliteEvery or 5) .. ". wave is an elite wave: " .. (eliteHealthMult or 3) .. "x health, " ..
+		"\nFrom wave " .. (eliteFirst or 10) .. " on, every " .. (eliteEvery or 5) .. ". wave is an elite wave: " .. (eliteHealthMult or 3) .. "x health, " ..
 		math.floor(((eliteReloadMult or 1.5) - 1)*100 + 0.5) .. "% faster attacks, " .. math.floor(((eliteMoveMult or 1.25) - 1)*100 + 0.5) .. "% faster movement"
 	tooltipBurrowTech = "Each burrow killed reduces chicken tech progress by "..("%.1f"):format(regressTime).. " seconds"
 	tooltipBurrowTech2 = "Tech progress floor = " .. math.floor(GetDifficultyValue('techTimeFloorFactor')*100) .."% of game time"
