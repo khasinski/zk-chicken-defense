@@ -197,8 +197,8 @@ local tooltipAnger, tooltipBurrowRespawn, tooltipBurrowTech, toolTIpBurrowTech2 
 local function WriteTooltipsOnce()
 	local regressTime = GetDifficultyValue('burrowRegressTime')/gameInfo.malus
 	--tooltipAnger = "Each burrow killed reduces time remaining by ".. ("%.1f"):format(GetDifficultyValue('burrowQueenTime')/gameInfo.malus) .." seconds"
-	tooltipBurrowRespawn = "When killed, each burrow has a ".. math.floor(GetDifficultyValue('burrowRespawnChance')*100) .."% chance of respawning"
-	label_aggro.tooltip = "Chickens spawn every ".. GetDifficultyValue('chickenSpawnRate') .." seconds. The next wave's chickens are shown " .. (wavePreviewTime or 30) .. " s before it." ..
+	tooltipBurrowRespawn = "A killed burrow (not the Mother Nest) comes back " .. (burrowRespawnDelay or 30) .. " s later somewhere else. Burrows grow as they live: +" .. math.floor((burrowGrowthPerMinute or 0.05)*100) .. "% health, size and chickens per minute."
+	label_aggro.tooltip = "Chickens spawn every ".. GetDifficultyValue('chickenSpawnRate') .." seconds. Every wave is a random walk over the chicken types available now (from the hardest to the easiest, with repeats and skips), so no two games are alike. The next wave's chickens are shown " .. (wavePreviewTime or 30) .. " s before it." ..
 		"\nEvery " .. (eliteEvery or 5) .. ". wave is an elite wave: " .. (eliteHealthMult or 3) .. "x health, " ..
 		math.floor(((eliteReloadMult or 1.5) - 1)*100 + 0.5) .. "% faster attacks, " .. math.floor(((eliteMoveMult or 1.25) - 1)*100 + 0.5) .. "% faster movement"
 	tooltipBurrowTech = "Each burrow killed reduces chicken tech progress by "..("%.1f"):format(regressTime).. " seconds"
@@ -275,9 +275,13 @@ local function UpdateNextWave()
 	local waveFrame = Spring.GetGameRulesParam("chicken_wave_frame") or -1
 	local caption = ""
 	if previewFrame >= 0 then
-		local c1 = Spring.GetGameRulesParam("chicken_next_1")
-		local c2 = Spring.GetGameRulesParam("chicken_next_2")
-		local what = (c1 == c2) and ShortName(c1) or (ShortName(c1) .. " + " .. ShortName(c2))
+		local parts = {}
+		for k = 1, (Spring.GetGameRulesParam("chicken_next_count") or 0) do
+			local name = Spring.GetGameRulesParam("chicken_next_t" .. k)
+			local v = Spring.GetGameRulesParam("chicken_next_v" .. k) or 1
+			parts[#parts + 1] = ShortName(name) .. ((v > 1) and (" x" .. v) or "")
+		end
+		local what = table.concat(parts, " + ")
 		caption = prefix .. math.max(0, math.ceil((previewFrame - frame)/30)) .. "s: " .. what
 	elseif waveFrame >= 0 then
 		local left = math.max(0, math.ceil((waveFrame - frame)/30))
@@ -296,8 +300,10 @@ local function UpdateRules()
 	local chickenCount, chickenKills = GetCount("Count"), GetCount("Kills")
 	label_chickens:SetCaption("Chickens alive/killed : \255\0\255\0"..chickenCount.."\008/\255\255\0\0"..chickenKills)
 	local builders = Spring.GetGameRulesParam("chicken_builders") or 0
+	local respawns = Spring.GetGameRulesParam("chicken_respawns") or 0
 	label_burrows:SetCaption("Burrows alive/killed : \255\0\255\0"..gameInfo[roostName .. "Count"].."\008/\255\255\0\0"..gameInfo[roostName .. "Kills"]
-		.. ((builders > 0) and ("\008 (+" .. builders .. " builder" .. (builders > 1 and "s" or "") .. ")") or ""))
+		.. ((builders > 0) and ("\008 (+" .. builders .. " builder" .. (builders > 1 and "s" or "") .. ")") or "")
+		.. ((respawns > 0) and ("\008 (" .. respawns .. " coming back)") or ""))
 --[[?	if (gameInfo["humanAggro"] >=4) then
 		label_aggro:SetCaption("Player aggression rating: \255\0\255\0"..("%.3f"):format(gameInfo["humanAggro"]))
 	elseif (gameInfo["humanAggro"] < 4) and (gameInfo["humanAggro"] >= 2) then
@@ -375,30 +381,21 @@ function ChickenEvent(chickenEventArgs)
 			return
 		end
 		
-		local chicken1Name       = chickenEventArgs[1]
-		local chicken2Name       = chickenEventArgs[2]
-		local chicken1Number     = chickenEventArgs[3]
-		local chicken2Number     = chickenEventArgs[4]
 		if (gameInfo[roostName .. 'Count'] < 1) then
 			return
 		end
 		waveMessage    = {}
 		waveCount      = waveCount + 1
 		waveMessage[1] = "Wave "..waveCount
-		if chickenEventArgs[5] then
+		if chickenEventArgs.elite then
 			waveMessage[1] = "\255\255\60\40ELITE wave "..waveCount.."!"
 		end
-		if (chicken1Name and chicken2Name and chicken1Name == chicken2Name) then
-			if (chicken2Number and chicken2Number) then
-				waveMessage[2] =
-					MakeLine(chicken1Name, (chicken2Number+chicken1Number)*gameInfo[roostName .. 'Count'])
-			else
-				waveMessage[2] =
-					MakeLine(chicken1Name, chicken1Number*gameInfo[roostName .. 'Count'])
+		-- the chickens that came, one line per type (counts over all burrows)
+		for k = 1, (chickenEventArgs.n or 0) do
+			local name, count = chickenEventArgs["t" .. k], chickenEventArgs["c" .. k]
+			if name and count and count > 0 then
+				waveMessage[#waveMessage + 1] = MakeLine(name, count)
 			end
-		elseif (chicken1Name and chicken2Name) then
-			waveMessage[2] = MakeLine(chicken1Name, chicken1Number*gameInfo[roostName .. 'Count'])
-			waveMessage[3] = MakeLine(chicken2Name, chicken2Number*gameInfo[roostName .. 'Count'])
 		end
 		
 		waveTime = Spring.GetTimer()

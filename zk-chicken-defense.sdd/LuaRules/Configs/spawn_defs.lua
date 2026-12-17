@@ -9,6 +9,7 @@ spawnSquare				= 150	   -- size of the chicken spawn square centered on the burr
 spawnSquareIncrement	= 1		 -- square size increase for each unit spawned
 burrowName				= "roost"   -- burrow unit name
 maxBurrows				= 50
+techTimeMult = 0.5				-- every chicken type comes (and gets obsolete) twice as fast
 minBaseDistance			= 700
 maxBaseDistance			= 3500
 maxAge					= 5*60	  -- chicken die at this age, seconds
@@ -333,6 +334,7 @@ for _, d in pairs(difficulties) do
 		d.queenSpawnMult = (d.queenSpawnMult or queenSpawnMult)*0.4
 	end
 
+	d.timeModifier = (d.timeModifier or 1)*techTimeMult
 	TimeModifier(d.chickenTypes, d.timeModifier or 1)
 	TimeModifier(d.defenders, d.timeModifier or 1)
 	TimeModifier(d.supporters, d.timeModifier or 1)
@@ -410,6 +412,27 @@ burrowSpacing = 500				-- new burrows at least this far from other burrows
 builderAvoidRadius = 600		-- builders keep this far from the players' units ...
 builderPathStep = 200			-- ... checked along their way every this many elmos
 builderRerouteDelay = 5			-- seconds between route checks of one builder
+
+-- waves from a Markov chain (LuaRules/Configs/chicken_markov.lua): every wave
+-- walks a new chain over the available chicken types, each visit is a portion
+markovPortionMult = 0.5			-- a portion is this x the old wave size of the type
+markov = {
+	nextWeight = 2,				-- weight range of the next type ...
+	skipWeight = 1,				-- ... of skipping ahead ...
+	stayWeight = 0.5,			-- ... of the same type again ...
+	backWeight = 0.25,			-- ... and of going back
+	stopMin = 0.55, stopMax = 0.9,	-- STOP from the easiest type
+	singleLoopMin = 0.15, singleLoopMax = 0.45,	-- one type only: its loop
+	maxStepsPerType = 2,		-- at most 2 x types + 1 portions ...
+	maxStepsMin = 3,			-- ... and never fewer than 3
+}
+
+-- burrows grow with the minutes they live: health, size and strength (chickens
+-- per wave, damage of their anti-air) x (1 + burrowGrowthPerMinute x minutes)
+burrowGrowthPerMinute = 0.05
+-- a destroyed burrow (not the Mother Nest) comes back somewhere else this many
+-- seconds later, facing the same player
+burrowRespawnDelay = 30
 
 -- creep: a fixed field around every burrow (it does not spread). Chickens are
 -- faster and tougher on it, your units slower, and you cannot build on it.
