@@ -197,7 +197,7 @@ local tooltipAnger, tooltipBurrowRespawn, tooltipBurrowTech, toolTIpBurrowTech2 
 local function WriteTooltipsOnce()
 	local regressTime = GetDifficultyValue('burrowRegressTime')/gameInfo.malus
 	--tooltipAnger = "Each burrow killed reduces time remaining by ".. ("%.1f"):format(GetDifficultyValue('burrowQueenTime')/gameInfo.malus) .." seconds"
-	tooltipBurrowRespawn = "A killed burrow (not the Mother Nest) comes back " .. (burrowRespawnDelay or 30) .. " s later somewhere else. Burrows grow as they live: +" .. math.floor((burrowGrowthPerMinute or 0.05)*100) .. "% health, size and chickens per minute."
+	tooltipBurrowRespawn = "Burrows grow as they live: +" .. math.floor((burrowGrowthPerMinute or 0.05)*100) .. "% health, size and chickens per minute."
 	label_aggro.tooltip = "Chickens spawn every ".. GetDifficultyValue('chickenSpawnRate') .." seconds. Every wave is a random walk over the chicken types available now (from the hardest to the easiest, with repeats and skips), so no two games are alike. The next wave's chickens are shown " .. (wavePreviewTime or 30) .. " s before it." ..
 		"\nEvery " .. (eliteEvery or 5) .. ". wave is an elite wave: " .. (eliteHealthMult or 3) .. "x health, " ..
 		math.floor(((eliteReloadMult or 1.5) - 1)*100 + 0.5) .. "% faster attacks, " .. math.floor(((eliteMoveMult or 1.25) - 1)*100 + 0.5) .. "% faster movement"
@@ -300,10 +300,8 @@ local function UpdateRules()
 	local chickenCount, chickenKills = GetCount("Count"), GetCount("Kills")
 	label_chickens:SetCaption("Chickens alive/killed : \255\0\255\0"..chickenCount.."\008/\255\255\0\0"..chickenKills)
 	local builders = Spring.GetGameRulesParam("chicken_builders") or 0
-	local respawns = Spring.GetGameRulesParam("chicken_respawns") or 0
 	label_burrows:SetCaption("Burrows alive/killed : \255\0\255\0"..gameInfo[roostName .. "Count"].."\008/\255\255\0\0"..gameInfo[roostName .. "Kills"]
-		.. ((builders > 0) and ("\008 (+" .. builders .. " builder" .. (builders > 1 and "s" or "") .. ")") or "")
-		.. ((respawns > 0) and ("\008 (" .. respawns .. " coming back)") or ""))
+		.. ((builders > 0) and ("\008 (+" .. builders .. " builder" .. (builders > 1 and "s" or "") .. ")") or ""))
 --[[?	if (gameInfo["humanAggro"] >=4) then
 		label_aggro:SetCaption("Player aggression rating: \255\0\255\0"..("%.3f"):format(gameInfo["humanAggro"]))
 	elseif (gameInfo["humanAggro"] < 4) and (gameInfo["humanAggro"] >= 2) then

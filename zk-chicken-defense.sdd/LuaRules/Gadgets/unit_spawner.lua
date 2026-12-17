@@ -120,7 +120,6 @@ local data = {
 	nestPos = nil,
 	queenAt = nil,		-- game second the queen comes (after the Mother Nest dies)
 	builders = {},		-- unitID -> {x, y, z, team, deadline}
-	respawns = {},		-- destroyed burrows to come back: {frame, team, x, z}
 	pendingSpots = {},
 	pylons = {},		-- unitID -> pylon range
 	gridBudget = {},
@@ -1063,12 +1062,6 @@ local function PickBuilderTeam()
 			count[b.team] = count[b.team] + 1
 		end
 	end
-	for k = 1, #data.respawns do
-		local r = data.respawns[k]
-		if r.team and count[r.team] then
-			count[r.team] = count[r.team] + 1
-		end
-	end
 	local cap = math.min(burrowsPerPlayerMax, burrowsPerPlayerStart + math.floor(spGetGameSeconds()/burrowsPerPlayerEvery))
 	local bestTeam, bestN
 	for k = 1, #humanTeamsOrdered do
@@ -1086,7 +1079,7 @@ local function SpawnBuilder()
 	if not nestID or data.victory or data.endgame or Spring.IsGameOver() then
 		return false
 	end
-	if SetCount(data.burrows) + SetCount(data.builders) + #data.respawns >= maxBurrows then
+	if SetCount(data.burrows) + SetCount(data.builders) >= maxBurrows then
 		return false
 	end
 	local bx, by, bz = spGetUnitPosition(nestID)
@@ -1122,33 +1115,6 @@ local function SpawnBuilder()
 end
 
 local SpawnBurrowAt -- defined after SpawnBurrow
-
--- destroyed burrows come back burrowRespawnDelay seconds later, elsewhere
--- (at least burrowSpacing from where they stood), facing the same player
-local function UpdateRespawns(n)
-	local k = 1
-	while k <= #data.respawns do
-		local r = data.respawns[k]
-		if data.victory then
-			k = k + 1
-		elseif n >= r.frame then
-			data.pendingSpots = {{r.x, r.z}}
-			for _, b in pairs(data.builders) do
-				data.pendingSpots[#data.pendingSpots + 1] = {b.x, b.z}
-			end
-			local spot = FindBuilderSpot(r.team or humanTeamsOrdered[1])
-			if spot and SpawnBurrowAt(spot, r.team) then
-				table.remove(data.respawns, k)
-			else
-				r.frame = n + 10*30	-- no room now: try again in 10 s
-				k = k + 1
-			end
-		else
-			k = k + 1
-		end
-	end
-	Spring.SetGameRulesParam("chicken_respawns", #data.respawns)
-end
 
 local function UpdateBuilders(n)
 	local done = {}
@@ -2043,16 +2009,7 @@ function gadget:GameFrame(n)
 		if not data.nestSpawned and t >= motherNestDelay and not data.victory then
 			SpawnNest()
 		end
-		-- the first builders (one per player) leave as soon as the nest stands,
-		-- so every player has a burrow facing them before the first wave
-		if data.motherNestID and not data.firstBuilders then
-			data.firstBuilders = true
-			for i = 1, playerCount do
-				SpawnBuilder()
-			end
-		end
 		UpdateBuilders(n)
-		UpdateRespawns(n)
 		UpdateBurrowGrowth()
 		UpdateArmyValue()
 		GridCleanse()
@@ -2188,14 +2145,6 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 		end
 	end
 	if (data.burrows[unitID]) then
-		-- Chicken Defense: a burrow (not the Mother Nest) comes back elsewhere
-		local x, _, z = spGetUnitPosition(unitID)
-		if (not data.burrows[unitID].isNest) and x and not data.victory then
-			data.respawns[#data.respawns + 1] = {
-				frame = spGetGameFrame() + burrowRespawnDelay*30,
-				team = data.burrows[unitID].owner, x = x, z = z,
-			}
-		end
 		data.burrows[unitID] = nil
 		local count = 0
 		local burrowsOrdered = {}

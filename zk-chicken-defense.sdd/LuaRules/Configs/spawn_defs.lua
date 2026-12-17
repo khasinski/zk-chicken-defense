@@ -430,9 +430,6 @@ markov = {
 -- burrows grow with the minutes they live: health, size and strength (chickens
 -- per wave, damage of their anti-air) x (1 + burrowGrowthPerMinute x minutes)
 burrowGrowthPerMinute = 0.05
--- a destroyed burrow (not the Mother Nest) comes back somewhere else this many
--- seconds later, facing the same player
-burrowRespawnDelay = 30
 
 -- creep: a fixed field around every burrow (it does not spread). Chickens are
 -- faster and tougher on it, your units slower, and you cannot build on it.
