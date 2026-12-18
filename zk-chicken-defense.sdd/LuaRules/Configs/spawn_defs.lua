@@ -435,6 +435,31 @@ markov = {
 -- per wave, damage of their anti-air) x (1 + burrowGrowthPerMinute x minutes)
 burrowGrowthPerMinute = 0.05
 
+-- typed burrows: the Mother Nest sends only basic chickens, the other chicken
+-- types come from their own burrows (a builder carries the type). "basic" is
+-- for the builders before any special type is unlocked.
+burrowTypes = {
+	nest      = {index = 0, label = "MOTHER NEST",    pool = {"chicken", "chickens"}},
+	basic     = {index = 4, label = "BURROW",         pool = {"chicken", "chickens"}, scale = 1},
+	air       = {index = 1, label = "AIR NEST",       pool = {"chicken_pigeon", "chickenf", "chicken_roc", "chicken_blimpy"}, scale = 1},
+	artillery = {index = 2, label = "ARTILLERY NEST", pool = {"chickenr", "chicken_sporeshooter", "chickenblobber"}, scale = 1.15},
+	heavy     = {index = 3, label = "HEAVY NEST",     pool = {"chickena", "chickenc", "chickenwurm", "chicken_tiamat"}, scale = 1.3},
+}
+burrowTypeOrder = {"air", "artillery", "heavy"}
+
+-- wave size does not follow the burrow count: a wave is the old wave of
+-- 1 + players burrows, +waveSizePerBurrow for every burrow past the first
+waveBudgetMult = 1.2
+waveSizePerBurrow = 0.1
+
+-- penalties for destroying burrows (lobby options, section Chicken Defense)
+cdTakeover = (modoptions.cd_takeover == nil) or (modoptions.cd_takeover == "1") or (modoptions.cd_takeover == true)
+cdTakeoverMult = tonumber(modoptions.cd_takeover_mult) or 1.5
+cdTakeoverRebuild = tonumber(modoptions.cd_takeover_rebuild) or 180
+cdQueenTime = tonumber(modoptions.cd_queen_time) or 45
+cdQueenPerBurrow = tonumber(modoptions.cd_queen_per_burrow) or 1
+cdQueenDesperate = tonumber(modoptions.cd_queen_desperate) or 3
+
 -- killing a burrow pays: metal to the killer's team, and no builders come for
 -- that player for a while
 burrowBountyMetal = 300

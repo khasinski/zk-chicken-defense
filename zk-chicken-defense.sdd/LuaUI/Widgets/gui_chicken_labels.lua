@@ -49,6 +49,10 @@ local visibleLabels = {}
 local eliteCheckFrame = -1
 local unitHeight = {}
 
+-- typed burrows (chicken_burrow_type: 1 air, 2 artillery, 3 heavy)
+local typeLabel = {[1] = "AIR NEST", [2] = "ARTILLERY NEST", [3] = "HEAVY NEST"}
+local typeName = {[1] = "air", [2] = "artillery", [3] = "heavy"}
+
 local function UpdateVisibleElites()
 	local n = 0
 	local units = spGetVisibleUnits(-1, nil, false)
@@ -58,6 +62,10 @@ local function UpdateVisibleElites()
 			n = n + 1
 			visibleElites[n] = unitID
 			visibleLabels[n] = "MOTHER NEST"
+		elseif typeLabel[spGetUnitRulesParam(unitID, "chicken_burrow_type") or -1] and spGetUnitRulesParam(unitID, "chicken_builder") ~= 1 then
+			n = n + 1
+			visibleElites[n] = unitID
+			visibleLabels[n] = typeLabel[spGetUnitRulesParam(unitID, "chicken_burrow_type")]
 		elseif spGetUnitRulesParam(unitID, "chicken_elite") == 1 then
 			n = n + 1
 			visibleElites[n] = unitID
@@ -65,7 +73,7 @@ local function UpdateVisibleElites()
 		elseif spGetUnitRulesParam(unitID, "chicken_builder") == 1 then
 			n = n + 1
 			visibleElites[n] = unitID
-			visibleLabels[n] = "BUILDER"
+			visibleLabels[n] = "BUILDER" .. (typeName[spGetUnitRulesParam(unitID, "chicken_burrow_type") or -1] and (" (" .. typeName[spGetUnitRulesParam(unitID, "chicken_burrow_type")] .. ")") or "")
 		end
 	end
 	for i = n + 1, #visibleElites do

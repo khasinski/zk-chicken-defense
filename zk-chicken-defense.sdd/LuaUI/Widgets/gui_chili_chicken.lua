@@ -243,6 +243,8 @@ local function UpdateAnger()
 		if mult and mult > 1.05 then
 			angerString = angerString .. (" (%.1fx health from your army)"):format(mult)
 		end
+	elseif queenAt and nestHP >= 0 then
+		angerString = "Mother Nest: " .. GetColor(100 - 100*nestHP) .. math.ceil(100*nestHP) .. "% HP\008, \255\255\80\80queen in " .. FormatTime(queenAt - curTime) .. "\008"
 	elseif queenAt then
 		angerString = "\255\255\80\80Queen in " .. FormatTime(queenAt - curTime) .. "\008"
 	elseif nestHP >= 0 then
@@ -251,7 +253,12 @@ local function UpdateAnger()
 		angerString = "Mother Nest: coming"
 	end
 	label_anger:SetCaption(angerString)
-	label_anger.tooltip = "Destroy the Mother Nest to bring the queen. While it lives, every wave it sends a builder chicken per player to make a new burrow: kill them on the way. The queen gets at least " .. (queenArmyHP or 5) .. " health per metal of your combat units (up to " .. (queenArmyHPMax or 10) .. "x her normal health). Creep stays after its burrow dies: only your energy grid (at least 20 energy) cleans it, within its pylon range."
+	label_anger.tooltip = "The Mother Nest sends basic chickens; air, artillery and heavy chickens come from their own burrows. " ..
+		((cdTakeover ~= false) and ("When the last burrow of a type dies, the Mother Nest sends its chickens (" .. (cdTakeoverMult or 1.5) .. "x). ") or "") ..
+		(((cdQueenTime or 0) > 0) and ("The queen comes at " .. cdQueenTime .. " min at the latest. ") or "") ..
+		(((cdQueenPerBurrow or 0) > 0) and ("Every destroyed typed nest brings her " .. cdQueenPerBurrow .. " min sooner. ") or "") ..
+		(((cdQueenDesperate or 0) > 0) and ("With no typed nests left she comes within " .. cdQueenDesperate .. " min. ") or "") ..
+		"Destroy the Mother Nest to bring the queen. While it lives, every wave it sends a builder chicken per player to make a new burrow: kill them on the way. The queen gets at least " .. (queenArmyHP or 5) .. " health per metal of your combat units (up to " .. (queenArmyHPMax or 10) .. "x her normal health). Creep stays after its burrow dies: only your energy grid (at least 20 energy) cleans it, within its pylon range."
 end
 
 -- Chicken Defense: countdown to the next wave and its chickens

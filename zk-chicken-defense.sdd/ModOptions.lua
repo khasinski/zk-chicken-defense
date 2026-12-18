@@ -1,6 +1,6 @@
 -- Zero-K Chicken Defense: Zero-K v1.14.12.5's ModOptions.lua without the
--- "Chicken" section. The mod has no chicken options: the chicken settings
--- are fixed in LuaRules/Configs/spawn_defs.lua.
+-- "Chicken" section, plus a "Chicken Defense" section (burrow penalties).
+-- Other chicken settings are fixed in LuaRules/Configs/spawn_defs.lua.
    
 -- $Id: ModOptions.lua 4642 2009-05-22 05:32:36Z carrepairer $
 
@@ -63,6 +63,60 @@ local options = {
     name   = 'Silly',
     desc   = 'Silly options for trolling.',
     type   = 'section',
+  },
+  {
+    key    = 'chickendefense',
+    name   = 'Chicken Defense',
+    desc   = 'Penalties for destroying the typed burrows.',
+    type   = 'section',
+  },
+  {
+    key    = 'cd_takeover',
+    name   = 'Mother Nest takes over',
+    desc   = 'When the last burrow of a type (air, artillery, heavy) dies, the Mother Nest sends its chickens until a builder makes a new one.',
+    type   = 'bool',
+    section= 'chickendefense',
+    def    = true,
+  },
+  {
+    key    = 'cd_takeover_mult',
+    name   = 'Takeover strength',
+    desc   = 'How many more chickens of a taken over type the Mother Nest sends (1.5 = 50% more).',
+    type   = 'number',
+    section= 'chickendefense',
+    def    = 1.5, min = 1, max = 3, step = 0.1,
+  },
+  {
+    key    = 'cd_takeover_rebuild',
+    name   = 'Rebuild delay (s)',
+    desc   = 'Seconds before a builder may make a new burrow of a destroyed type.',
+    type   = 'number',
+    section= 'chickendefense',
+    def    = 180, min = 0, max = 900, step = 10,
+  },
+  {
+    key    = 'cd_queen_time',
+    name   = 'Queen timer (min)',
+    desc   = 'The queen comes after this many minutes even if the Mother Nest lives. 0 = only when the Mother Nest dies.',
+    type   = 'number',
+    section= 'chickendefense',
+    def    = 45, min = 0, max = 180, step = 1,
+  },
+  {
+    key    = 'cd_queen_per_burrow',
+    name   = 'Queen sooner per burrow (min)',
+    desc   = 'Every destroyed typed nest (air, artillery, heavy) brings the queen this many minutes sooner. 0 = off.',
+    type   = 'number',
+    section= 'chickendefense',
+    def    = 1, min = 0, max = 15, step = 0.5,
+  },
+  {
+    key    = 'cd_queen_desperate',
+    name   = 'Lonely Mother Nest (min)',
+    desc   = 'When the last typed nest (air, artillery, heavy) dies while the Mother Nest lives and no builder brings a new one, the queen comes within this many minutes. 0 = off.',
+    type   = 'number',
+    section= 'chickendefense',
+    def    = 3, min = 0, max = 30, step = 0.5,
   },
 	{
 		key     = 'mutespec',

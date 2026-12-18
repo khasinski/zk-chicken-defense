@@ -121,6 +121,8 @@ local data = {
 	queenAt = nil,		-- game second the queen comes (after the Mother Nest dies)
 	builders = {},		-- unitID -> {x, y, z, team, deadline}
 	builderPause = {},	-- teamID -> frame until which no builder comes for them
+	typeRebuildAt = {},	-- burrow type -> frame before which no builder carries it
+	typeLost = {},		-- burrow type -> true once a burrow of it was destroyed
 	pendingSpots = {},
 	pylons = {},		-- unitID -> pylon range
 	gridBudget = {},
@@ -560,10 +562,6 @@ local function AvailableChickens()
 	end
 	table.sort(names)
 	return names
-end
-
-local function MakeWave()
-	return Markov.MakeWave(waveRNG, AvailableChickens(), chickenTypes, markov)
 end
 
 -- the wave as distinct types in order of first appearance, with their portions
@@ -1076,6 +1074,65 @@ local function PickBuilderTeam()
 	return bestTeam, count
 end
 
+-- the set of chicken types available now
+local function AvailableSet()
+	local set = {}
+	local names = AvailableChickens()
+	for k = 1, #names do
+		set[names[k]] = true
+	end
+	return set
+end
+
+-- the pool of a burrow type limited to what is available now (sorted)
+local function PoolNow(btype, avail)
+	local out = {}
+	local pool = burrowTypes[btype].pool
+	for k = 1, #pool do
+		if avail[pool[k]] then
+			out[#out + 1] = pool[k]
+		end
+	end
+	table.sort(out)
+	return out
+end
+
+-- burrows and builders of each type
+local function TypeCounts()
+	local count = {}
+	for _, b in pairs(data.burrows) do
+		if b.btype then
+			count[b.btype] = (count[b.btype] or 0) + 1
+		end
+	end
+	for _, b in pairs(data.builders) do
+		if b.btype then
+			count[b.btype] = (count[b.btype] or 0) + 1
+		end
+	end
+	return count
+end
+
+-- the type a new builder carries: the unlocked special type with the fewest
+-- burrows (destroyed types only after cdTakeoverRebuild), else "basic"
+local function ChooseBurrowType()
+	local avail = AvailableSet()
+	local count = TypeCounts()
+	local now = spGetGameFrame()
+	local best, bestN
+	for k = 1, #burrowTypeOrder do
+		local bt = burrowTypeOrder[k]
+		local waiting = data.typeRebuildAt[bt] and data.typeRebuildAt[bt] > now
+		if PoolNow(bt, avail)[1] and not waiting then
+			local n = count[bt] or 0
+			if not bestN or n < bestN then
+				best, bestN = bt, n
+			end
+		end
+	end
+	return best or "basic"
+end
+
 local function SpawnBuilder()
 	local nestID = data.motherNestID
 	if not nestID or data.victory or data.endgame or Spring.IsGameOver() then
@@ -1111,7 +1168,9 @@ local function SpawnBuilder()
 	end
 	Spring.SetUnitRulesParam(unitID, "chicken_builder", 1, {inlos = true})
 	spGiveOrderToUnit(unitID, CMD.MOVE, spot, 0)
-	data.builders[unitID] = {x = spot[1], y = spot[2], z = spot[3], team = teamID, deadline = spGetGameFrame() + builderTimeout*30, nextCheck = 0}
+	local btype = ChooseBurrowType()
+	data.builders[unitID] = {x = spot[1], y = spot[2], z = spot[3], team = teamID, deadline = spGetGameFrame() + builderTimeout*30, nextCheck = 0, btype = btype}
+	Spring.SetUnitRulesParam(unitID, "chicken_burrow_type", burrowTypes[btype].index, {inlos = true})
 	data.chickenBirths[unitID] = nil -- builders do not die of old age
 	return true
 end
@@ -1133,7 +1192,7 @@ local function UpdateBuilders(n)
 					spot = {x, y, z}
 				end
 				if spot then
-					done[#done + 1] = {unitID, spot, b.team}
+					done[#done + 1] = {unitID, spot, b.team, b.btype}
 				else
 					-- spot taken or players nearby: go somewhere else
 					data.pendingSpots = {}
@@ -1170,11 +1229,11 @@ local function UpdateBuilders(n)
 		end
 	end
 	for k = 1, #done do
-		local unitID, spot, teamID = done[k][1], done[k][2], done[k][3]
+		local unitID, spot, teamID, btype = done[k][1], done[k][2], done[k][3], done[k][4]
 		data.builders[unitID] = nil
 		Spring.DestroyUnit(unitID, false, true)
 		Spring.SpawnCEG("dirt", spot[1], spot[2], spot[3])
-		SpawnBurrowAt(spot, teamID)
+		SpawnBurrowAt(spot, teamID, nil, btype)
 	end
 	Spring.SetGameRulesParam("chicken_builders", SetCount(data.builders))
 end
@@ -1236,7 +1295,8 @@ local function UpdateBurrowGrowth()
 					spSetUnitHealth(unitID, health + newMax - maxHealth)
 				end
 			end
-			ScaleBurrow(unitID, ((unitID == data.motherNestID) and motherNestScale or 1)*g)
+			local baseScale = (unitID == data.motherNestID) and motherNestScale or ((burrowTypes[b.btype or "basic"] or burrowTypes.basic).scale or 1)
+			ScaleBurrow(unitID, baseScale*g)
 		end
 	end
 end
@@ -1430,11 +1490,11 @@ local function SpawnBurrow(number, loc, burrowLevel)
 end
 GG.Chicken.SpawnBurrow = SpawnBurrow
 
-local newBurrowOwner, newBurrowIsNest
-SpawnBurrowAt = function(loc, owner, isNest)
-	newBurrowOwner, newBurrowIsNest = owner, isNest
+local newBurrowOwner, newBurrowIsNest, newBurrowType
+SpawnBurrowAt = function(loc, owner, isNest, btype)
+	newBurrowOwner, newBurrowIsNest, newBurrowType = owner, isNest, btype
 	local unitID = SpawnBurrow(1, loc)
-	newBurrowOwner, newBurrowIsNest = nil, nil
+	newBurrowOwner, newBurrowIsNest, newBurrowType = nil, nil, nil
 	return unitID
 end
 
@@ -1559,6 +1619,12 @@ end
 local function SpawnQueen()
 	local x, y, z
 	local tries = 0
+	if data.motherNestID and not data.nestPos then
+		local nx, ny, nz = spGetUnitPosition(data.motherNestID)
+		if nx then
+			data.nestPos = {nx + 150, ny, nz + 150}
+		end
+	end
 	if data.nestPos then
 		x, y, z = data.nestPos[1], data.nestPos[2], data.nestPos[3]
 		tries = maxTries + 1
@@ -1662,6 +1728,90 @@ local function ProcessSpecialPowers()
 end
 
 
+-- Chicken Defense: typed burrows' waves
+local function SortedBurrows()
+	local list = {}
+	for burrowID in pairs(data.burrows) do
+		list[#list + 1] = burrowID
+	end
+	table.sort(list)
+	return list
+end
+
+-- chicken names of special types with no burrow left (after one was
+-- destroyed): the Mother Nest sends them now
+local function TakenOverNames(avail)
+	local names = {}
+	if not cdTakeover or not data.motherNestID then
+		return names
+	end
+	local alive = {}
+	for _, b in pairs(data.burrows) do
+		alive[b.btype or "basic"] = true
+	end
+	for k = 1, #burrowTypeOrder do
+		local bt = burrowTypeOrder[k]
+		if data.typeLost[bt] and not alive[bt] then
+			local pool = PoolNow(bt, avail)
+			for j = 1, #pool do
+				names[pool[j]] = true
+			end
+		end
+	end
+	return names
+end
+
+local function BurrowWalk(burrowID, avail, takeover)
+	local bt = data.burrows[burrowID].btype or "basic"
+	local names = PoolNow(bt, avail)
+	if bt == "nest" then
+		local extra = {}
+		for name in pairs(takeover) do
+			extra[#extra + 1] = name
+		end
+		table.sort(extra)
+		for k = 1, #extra do
+			names[#names + 1] = extra[k]
+		end
+	end
+	if not names[1] then
+		names = PoolNow("basic", avail)
+	end
+	if not names[1] then
+		-- basic chickens are obsolete late in the game: the nest and the
+		-- plain burrows keep sending the last of them
+		names = {"chickens"}
+	end
+	return Markov.MakeWave(waveRNG, names, chickenTypes, markov)
+end
+
+local function MakeWaves(walks)
+	walks = walks or {}
+	local avail = AvailableSet()
+	local takeover = TakenOverNames(avail)
+	local list = SortedBurrows()
+	for k = 1, #list do
+		if not walks[list[k]] then
+			walks[list[k]] = BurrowWalk(list[k], avail, takeover)
+		end
+	end
+	return walks, takeover
+end
+
+local function ConcatWalks(walks)
+	local all = {}
+	local list = SortedBurrows()
+	for k = 1, #list do
+		local w = walks[list[k]]
+		if w then
+			for j = 1, #w do
+				all[#all + 1] = w[j]
+			end
+		end
+	end
+	return all
+end
+
 local function Wave()
 	local t = spGetGameSeconds()
 	
@@ -1709,27 +1859,39 @@ local function Wave()
 	--echo(burrowCount .. " burrows have reduced tech time by " .. math.ceil(timeReduction) .. " seconds")
 	--echo("Lifetime tech time reduction: " .. math.ceil(data.totalTechAccel) .. " seconds")
 	
-	-- Chicken Defense: the wave announced in the panel (a Markov chain walk)
-	local wave = data.nextWave or MakeWave()
+	-- Chicken Defense: every burrow walks its own chain over its own types
+	-- (announced in the panel); burrows made since then walk now
+	local walks, takeover = MakeWaves(data.nextWave)
 	data.nextWave = nil
 	Spring.SetGameRulesParam("chicken_next_frame", -1)
+	local wave = ConcatWalks(walks)
 	if not wave[1] then
 		return
 	end
 	local turret = ChooseChicken(defenders)
 	local support = ChooseChicken(supporters, true)
-	local squadNumber = (t*timeSpawnBonus+waveSizeMult) * (baseWaveSize + math.min(math.max(data.humanAggro*humanAggroWaveFactor, 0), humanAggroWaveMax)	+ burrowCount*burrowWaveSize) / math.max(burrowCount, 1)
+	-- the wave size does not follow the burrow count (+waveSizePerBurrow each)
+	local aggroTerm = math.min(math.max(data.humanAggro*humanAggroWaveFactor, 0), humanAggroWaveMax)
+	local budget = (t*timeSpawnBonus+waveSizeMult)*(baseWaveSize + aggroTerm + burrowWaveSize*(1 + playerCount))
+		*waveBudgetMult*(1 + waveSizePerBurrow*math.max(burrowCount - 1, 0))
+	local baseWeight = 0
+	for burrowID in pairs(data.burrows) do
+		baseWeight = baseWeight + ((burrowID == data.motherNestID) and motherNestWaveMult or 1)
+	end
+	-- one ordinary burrow's share of the wave
+	local squadNumber = budget/math.max(baseWeight, 1)
 	if (t < rampUpTime) then
 		local oldNumber = squadNumber
 		squadNumber = squadNumber * t/rampUpTime
 		Spring.Echo("Ramping up", oldNumber, squadNumber, t, rampUpTime)
 	end
 	
-	-- the portions share the old wave size (up to markovSizeMax x for long walks)
+	-- the portions of a walk share its burrow's part (up to markovSizeMax x
+	-- for long walks); types the Mother Nest took over come cdTakeoverMult x
 	local spawned = {}
-	local waveSize = math.min(markovSizeMax, 1 + markovSizePerPortion*(#wave - 1))
-	local function Portion(name)
-		return waveSize/#wave*squadNumber*chickenTypes[name].squadSize
+	local function Portion(name, walkLen, share)
+		local size = math.min(markovSizeMax, 1 + markovSizePerPortion*(walkLen - 1))
+		return share*size/walkLen*chickenTypes[name].squadSize*(takeover[name] and cdTakeoverMult or 1)
 	end
 	local function Spawn(unitID, n, name, targetLoc)
 		if n > 0 then
@@ -1739,7 +1901,7 @@ local function Wave()
 	end
 	if (data.queenID) then
 		for k = 1, #wave do
-			Spawn(data.queenID, Markov.RoundRandom(waveRNG, Portion(wave[k])*queenSpawnMult), wave[k])
+			Spawn(data.queenID, Markov.RoundRandom(waveRNG, Portion(wave[k], #wave, squadNumber)*queenSpawnMult), wave[k])
 		end
 	end
 
@@ -1770,24 +1932,21 @@ local function Wave()
 			nestTargets[#nestTargets + 1] = tloc
 		end
 	end
-	local burrowList = {}
-	for burrowID in pairs(data.burrows) do
-		burrowList[#burrowList + 1] = burrowID
-	end
-	table.sort(burrowList)
+	local burrowList = SortedBurrows()
 	for b = 1, #burrowList do
 		local burrowID = burrowList[b]
+		local walk = walks[burrowID] or {}
 		-- an older burrow sends more (its growth), the Mother Nest 3x
-		local mult = BurrowGrowth(burrowID)*((burrowID == data.motherNestID) and motherNestWaveMult or 1)
-		for k = 1, #wave do
-			local n = Portion(wave[k])*mult
+		local share = squadNumber*BurrowGrowth(burrowID)*((burrowID == data.motherNestID) and motherNestWaveMult or 1)
+		for k = 1, #walk do
+			local n = Portion(walk[k], #walk, share)
 			if burrowID == data.motherNestID and nestTargets[2] then
 				local parts = #nestTargets
 				for p = 1, parts do
-					Spawn(burrowID, Markov.RoundRandom(waveRNG, n/parts), wave[k], nestTargets[p])
+					Spawn(burrowID, Markov.RoundRandom(waveRNG, n/parts), walk[k], nestTargets[p])
 				end
 			else
-				Spawn(burrowID, Markov.RoundRandom(waveRNG, n), wave[k])
+				Spawn(burrowID, Markov.RoundRandom(waveRNG, n), walk[k])
 			end
 		end
 		
@@ -1929,7 +2088,10 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 			data.burrows[unitID].born = spGetGameFrame()
 			local _, baseHealth = Spring.GetUnitHealth(unitID)
 			data.burrows[unitID].baseHealth = baseHealth
-			ScaleBurrow(unitID, isNest and motherNestScale or 1)
+			local btype = isNest and "nest" or (newBurrowType or "basic")
+			data.burrows[unitID].btype = btype
+			Spring.SetUnitRulesParam(unitID, "chicken_burrow_type", burrowTypes[btype].index, {inlos = true})
+			ScaleBurrow(unitID, isNest and motherNestScale or (burrowTypes[btype].scale or 1))
 			AddBurrowCreep(unitID, isNest and creepNestRadius or creepRadius)
 		end
 		local n = Spring.GetGameRulesParam(name.."Count") or 0
@@ -1968,6 +2130,10 @@ function gadget:GameStart()
 	waveRNG = Markov.NewRNG(data.waveSeed)
 	Spring.SetGameRulesParam("chicken_wave_seed", data.waveSeed)
 	echo("Chicken Defense: wave seed " .. data.waveSeed)
+	if cdQueenTime > 0 then
+		data.queenAt = cdQueenTime*60
+		Spring.SetGameRulesParam("chicken_queen_at", data.queenAt)
+	end
 	Spring.SetGameRulesParam("chicken_wave_frame", data.waveSchedule)
 	Spring.SetGameRulesParam("chicken_next_elite", IsEliteWave(1) and 1 or 0)
 end
@@ -1976,9 +2142,10 @@ function gadget:GameFrame(n)
 	-- Chicken Defense: roll the next wave early and show it in the panel
 	if (not data.nextWave) and (not data.victory) and n > data.waveSchedule - wavePreviewTime*30 and n <= data.waveSchedule
 			and not Spring.IsGameOver() then
-		local wave = MakeWave()
+		local walks = MakeWaves()
+		local wave = ConcatWalks(walks)
 		if wave[1] then
-			data.nextWave = wave
+			data.nextWave = walks
 			PublishNextWave(wave, data.waveSchedule)
 		end
 	end
@@ -2113,7 +2280,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 		if x then
 			data.nestPos = {x, y, z}
 		end
-		if not data.queenAt and not data.endgame then
+		if not data.endgame and (not data.queenAt or data.queenAt > spGetGameSeconds() + queenAfterNest) then
 			data.queenAt = spGetGameSeconds() + queenAfterNest
 			Spring.SetGameRulesParam("chicken_queen_at", data.queenAt)
 			local est = QueenArmyMult(queenHealthMod * (0.5*(data.queenTime/baseQueenTime) + 0.5) * ((playerCount/2) + 0.5))
@@ -2122,7 +2289,9 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 			_G.chickenEventArgs = nil
 		end
 		Spring.SetGameRulesParam("chicken_mothernest", -1)
-		echo("Chicken Defense: the Mother Nest is destroyed! The queen comes in " .. queenAfterNest .. " seconds.")
+		if data.queenAt then
+			echo("Chicken Defense: the Mother Nest is destroyed! The queen comes in " .. math.max(0, math.floor(data.queenAt - spGetGameSeconds())) .. " seconds.")
+		end
 	end
 	if data.burrows[unitID] and data.burrows[unitID].creep then
 		RemoveBurrowCreep(data.burrows[unitID].creep)
@@ -2155,6 +2324,43 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 			local _, leader = Spring.GetTeamInfo(attackerTeam, false)
 			local name = leader and Spring.GetPlayerInfo(leader, false) or ("team " .. attackerTeam)
 			echo("Chicken Defense: " .. tostring(name) .. " destroyed a burrow: +" .. burrowBountyMetal .. " metal, no builders for them for " .. math.floor(burrowBountyBuilderPause/60) .. " min")
+		end
+		-- Chicken Defense: penalties for typed nests (lobby options)
+		local dead = data.burrows[unitID]
+		local bt = dead.btype or "basic"
+		if bt ~= "nest" and bt ~= "basic" and not data.endgame and not data.victory then
+			local now = spGetGameSeconds()
+			local left, typedLeft = false, false
+			for id, b in pairs(data.burrows) do
+				if id ~= unitID then
+					if b.btype == bt then left = true end
+					if b.btype ~= "nest" and b.btype ~= "basic" then typedLeft = true end
+				end
+			end
+			for _, b in pairs(data.builders) do
+				if b.btype and b.btype ~= "basic" then typedLeft = true end
+			end
+			if not left then
+				data.typeLost[bt] = true
+				data.typeRebuildAt[bt] = spGetGameFrame() + cdTakeoverRebuild*30
+				if cdTakeover and data.motherNestID then
+					echo("Chicken Defense: the last " .. burrowTypes[bt].label .. " is destroyed: the Mother Nest sends its chickens now, " .. cdTakeoverMult .. "x as many")
+				end
+			end
+			if cdQueenPerBurrow > 0 and data.queenAt then
+				data.queenAt = math.max(now + 60, data.queenAt - cdQueenPerBurrow*60)
+				echo("Chicken Defense: the queen comes " .. cdQueenPerBurrow .. " min sooner")
+			end
+			if not typedLeft and data.motherNestID and cdQueenDesperate > 0 then
+				local at = now + cdQueenDesperate*60
+				if not data.queenAt or data.queenAt > at then
+					data.queenAt = at
+					echo("Chicken Defense: no typed nests are left: the queen comes in " .. cdQueenDesperate .. " min!")
+				end
+			end
+			if data.queenAt then
+				Spring.SetGameRulesParam("chicken_queen_at", data.queenAt)
+			end
 		end
 		data.burrows[unitID] = nil
 		local count = 0
