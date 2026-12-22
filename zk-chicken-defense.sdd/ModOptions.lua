@@ -1,4 +1,4 @@
--- Zero-K Chicken Defense: Zero-K v1.14.12.5's ModOptions.lua without the
+-- Zero-K Chicken Defense: Zero-K v1.14.12.6's ModOptions.lua without the
 -- "Chicken" section, plus a "Chicken Defense" section (burrow penalties).
 -- Other chicken settings are fixed in LuaRules/Configs/spawn_defs.lua.
    

@@ -19,13 +19,13 @@ A mutator for [Zero-K](https://zero-k.info) that reworks the chicken mode. It ha
 - **Queen vs your army**: the queen gets at least 5 health per metal of your combat units (finished units and turrets with a weapon, averaged over 60 s), up to 10x her normal health, so a big army does not kill her in seconds.
 - **Panel**: countdown to the next wave, all its chicken types shown 30 s ahead (ELITE marked), builders on the way, and a warning when the Mother Nest dies.
 
-Everything else is the original Zero-K chicken mode. Requires the game `Zero-K v1.14.12.5` and engine `2026.11.08`. Versions up to v0.7.3 (zones, hive, day and night, night themes, army scaling, queen types, many options) are in the git history.
+Everything else is the original Zero-K chicken mode. Requires the game `Zero-K v1.14.12.6` and engine `2026.11.08`. Versions up to v0.7.3 (zones, hive, day and night, night themes, army scaling, queen types, many options) are in the git history.
 
 ## Layout
 
 ```
 zk-chicken-defense.sdd/        the mod as a directory (the engine reads it directly)
-  modinfo.lua                  name and version; depends on Zero-K v1.14.12.5
+  modinfo.lua                  name and version; depends on Zero-K v1.14.12.6
   LuaRules/Configs/spawn_defs.lua      Zero-K's settings + ours at the end
   LuaRules/Gadgets/unit_spawner.lua    chicken logic (synced!): Zero-K's + the "Chicken Defense" block
   LuaRules/Configs/chicken_markov.lua  Markov chain waves and the per-game random generator
@@ -37,7 +37,7 @@ sdp_extract.py                 extracts files from a Zero-K rapid package (to co
 ```
 
 Files in `zk-chicken-defense.sdd` override the Zero-K files with the same path. The originals are in
-[ZeroK-RTS/Zero-K](https://github.com/ZeroK-RTS/Zero-K) (version v1.14.12.5); compare against them when making changes.
+[ZeroK-RTS/Zero-K](https://github.com/ZeroK-RTS/Zero-K) (version v1.14.12.6); compare against them when making changes.
 
 ## Testing changes
 
